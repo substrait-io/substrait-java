@@ -241,6 +241,14 @@ public class ProtoRelConverter {
     }
   }
 
+  // The Java plan model has no place to keep raw entries after conversion.
+  private void checkOpaquePlanRel() {
+    if (detachedSubtrees.needsRetainedEntries()) {
+      throw new UnsupportedOperationException(
+          "Cannot preserve detached entries that an opaque payload in this PlanRel may reference");
+    }
+  }
+
   /**
    * Resolves ordinals against {@code planRel} from now on, returning what they resolved against.
    */
@@ -250,16 +258,9 @@ public class ProtoRelConverter {
     return enclosing;
   }
 
-  private void checkOpaquePlanRel() {
-    if (detachedSubtrees.needsRetainedEntries()) {
-      throw new UnsupportedOperationException(
-          "Cannot preserve detached entries that an opaque payload in this PlanRel may reference");
-    }
-  }
-
   /**
    * Creates a relation converter for subqueries in one extended expression. All subqueries share
-   * that container's relation and expression ordinal tables.
+   * that container's expression ordinal table.
    *
    * @param lookup resolves the extended expression's extension references
    * @param extensions the extension collection
@@ -276,9 +277,12 @@ public class ProtoRelConverter {
   }
 
   /**
-   * Returns the resolver for the current PlanRel or ExtendedExpression. All relation and expression
-   * converters in that container share its record of referenced entries. Outside a container the
-   * resolver rejects every ordinal.
+   * Returns the detached subtrees that expressions converted for the current relation resolve their
+   * ordinals against. Relations and expressions in one {@code PlanRel} or {@code
+   * ExtendedExpression} share a resolver for both ordinal tables.
+   *
+   * <p>The resolver records each entry it resolves so that it can reject a second reference to it,
+   * even from a subquery. Outside a container it rejects every ordinal.
    *
    * @return the current detached subtrees
    */
