@@ -36,6 +36,14 @@ class WindowFunctionTest extends PlanTestBase {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"LAG", "LEAD"})
+    void lagLeadWithOffsetAndDefaultOnNullableColumn(String function)
+        throws IOException, SqlParseException {
+      assertFullRoundTrip(
+          String.format("select %s(O_SHIPPRIORITY, 1, 0) over () from ORDERS", function));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"rank", "dense_rank", "percent_rank"})
     void rankFunctions(String rankFunction) throws IOException, SqlParseException {
       String query =

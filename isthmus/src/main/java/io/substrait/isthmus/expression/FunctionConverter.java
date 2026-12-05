@@ -580,13 +580,14 @@ public abstract class FunctionConverter<
           return false;
         }
 
-        // Register the wildcard to type
+        // Register the wildcard to type, ignoring outermost nullability because MIRROR and
+        // DECLARED_OUTPUT strip it before binding wildcard parameters.
         if (wantType.value().isWildcard()) {
           wildcardToType
               .computeIfAbsent(
                   wantType.value().accept(ToTypeString.ToTypeLiteralStringLossless.INSTANCE),
                   k -> new HashSet<>())
-              .add(givenType);
+              .add(givenType.withNullable(false));
         }
       }
 
