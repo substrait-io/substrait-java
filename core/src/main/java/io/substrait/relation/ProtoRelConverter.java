@@ -71,6 +71,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.NonNull;
 
@@ -103,7 +104,7 @@ public class ProtoRelConverter {
    */
   private final Map<Integer, Type.Struct> anchorScopes = new HashMap<>();
 
-  /** The detached subtrees of the {@code PlanRel} being converted, if any. */
+  /** The detached subtrees of the current PlanRel or ExtendedExpression. */
   private DetachedSubtrees detachedSubtrees = DetachedSubtrees.none();
 
   /**
@@ -182,6 +183,9 @@ public class ProtoRelConverter {
    * @return the converted result
    */
   public Rel from(io.substrait.proto.Rel rel) {
+    if (rel.hasDetachedRelOrdinal()) {
+      return detachedSubtrees.resolveRelation(rel.getDetachedRelOrdinal(), this::from);
+    }
     Rel converted = dispatch(rel);
     // Track the correlation scope each rel_anchor exposes so that id-based outer references
     // (rel_reference) nested deeper in the plan are typed against the correct enclosing schema
@@ -205,12 +209,13 @@ public class ProtoRelConverter {
       throw new IllegalArgumentException(
           "Only PlanRel roots are supported, got " + planRel.getRelTypeCase());
     }
-    DetachedSubtrees enclosing = enter(planRel);
-    try {
-      return from(planRel.getRoot());
-    } finally {
-      this.detachedSubtrees = enclosing;
-    }
+    return withDetachedSubtrees(
+        DetachedSubtrees.of(planRel),
+        () -> {
+          Plan.Root root = from(planRel.getRoot());
+          checkOpaquePlanRel();
+          return root;
+        });
   }
 
   /**
@@ -226,32 +231,60 @@ public class ProtoRelConverter {
       throw new IllegalArgumentException(
           "Expected a PlanRel holding a bare relation, got " + planRel.getRelTypeCase());
     }
-    DetachedSubtrees enclosing = enter(planRel);
+    return withDetachedSubtrees(
+        DetachedSubtrees.of(planRel),
+        () -> {
+          Rel rel = from(planRel.getRel());
+          checkOpaquePlanRel();
+          return rel;
+        });
+  }
+
+  // The Java plan model has no place to keep raw entries after conversion.
+  private void checkOpaquePlanRel() {
+    if (detachedSubtrees.needsRetainedEntries()) {
+      throw new UnsupportedOperationException(
+          "Cannot preserve detached entries that an opaque payload in this PlanRel may reference");
+    }
+  }
+
+  /**
+   * Runs {@code action} with detached expression and relation ordinals resolved against {@code
+   * detachedSubtrees}, restoring any enclosing detached subtrees afterward.
+   *
+   * @param detachedSubtrees the detached subtrees to resolve against during {@code action}
+   * @param action the conversion work to run within that detached-subtree scope
+   * @param <T> the result type of {@code action}
+   * @return the value returned by {@code action}
+   */
+  public <T> T withDetachedSubtrees(DetachedSubtrees detachedSubtrees, Supplier<T> action) {
+    if (detachedSubtrees == null) {
+      throw new IllegalArgumentException("DetachedSubtrees is required");
+    }
+    if (action == null) {
+      throw new IllegalArgumentException("Action is required");
+    }
+    DetachedSubtrees enclosing = enter(detachedSubtrees);
     try {
-      return from(planRel.getRel());
+      return action.get();
     } finally {
       this.detachedSubtrees = enclosing;
     }
   }
 
-  /**
-   * Resolves ordinals against {@code planRel} from now on, returning what they resolved against.
-   */
-  private DetachedSubtrees enter(io.substrait.proto.PlanRel planRel) {
+  private DetachedSubtrees enter(DetachedSubtrees next) {
     DetachedSubtrees enclosing = this.detachedSubtrees;
-    this.detachedSubtrees = DetachedSubtrees.of(planRel);
+    this.detachedSubtrees = next;
     return enclosing;
   }
 
   /**
    * Returns the detached subtrees that expressions converted for the current relation resolve their
-   * ordinals against: those of the {@code PlanRel} being converted by {@link
-   * #from(io.substrait.proto.PlanRel)} or {@link #fromRel(io.substrait.proto.PlanRel)}, or a
-   * resolver that rejects every ordinal outside such a conversion.
+   * ordinals against. Relations and expressions in one {@code PlanRel} or {@code
+   * ExtendedExpression} share a resolver for both ordinal tables.
    *
    * <p>The resolver records each entry it resolves so that it can reject a second reference to it,
-   * so it is meant for the expression converters of the current conversion only: resolving an
-   * ordinal through it from elsewhere makes the conversion's own reference to that entry fail.
+   * even from a subquery. Outside a container it rejects every ordinal.
    *
    * @return the current detached subtrees
    */
