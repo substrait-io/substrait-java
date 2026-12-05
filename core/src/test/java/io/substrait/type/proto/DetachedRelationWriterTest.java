@@ -39,7 +39,14 @@ class DetachedRelationWriterTest extends TestBase {
     io.substrait.plan.Plan model =
         new ProtoPlanConverter().from(Plan.parseFrom(wire.toByteArray()));
 
-    Plan output = new PlanProtoConverter().toProto(model);
+    // By default, relations are not detached so producers do not emit detached_rels unless opted
+    // in.
+    Plan defaultOutput = new PlanProtoConverter().toProto(model);
+    assertEquals(0, defaultOutput.getRelations(0).getDetachedRelsCount());
+
+    PlanProtoConverter detachingRelations =
+        new PlanProtoConverter(NestingDetacher.defaultDetacher().withDetachedRelations());
+    Plan output = detachingRelations.toProto(model);
     assertTrue(output.getRelations(0).getDetachedRelsCount() > 0);
     assertEquals(model, new ProtoPlanConverter().from(Plan.parseFrom(output.toByteArray())));
 
@@ -55,7 +62,12 @@ class DetachedRelationWriterTest extends TestBase {
                     .producer("producer")
                     .build())
             .build();
-    io.substrait.proto.Version version = new PlanProtoConverter().toProto(earlier).getVersion();
+    io.substrait.proto.Version unchangedVersion =
+        new PlanProtoConverter().toProto(earlier).getVersion();
+    assertEquals(106, unchangedVersion.getMinorNumber());
+    assertEquals("older", unchangedVersion.getGitHash());
+
+    io.substrait.proto.Version version = detachingRelations.toProto(earlier).getVersion();
     assertEquals(107, version.getMinorNumber());
     assertEquals(0, version.getPatchNumber());
     assertEquals("", version.getGitHash());
@@ -84,7 +96,10 @@ class DetachedRelationWriterTest extends TestBase {
                 AdvancedExtension.newBuilder().setEnhancement(Any.pack(ordinal(0))))
             .build();
 
-    ExtendedExpression bounded = NestingDetacher.withMaxDepth(20).detach(wire);
+    assertEquals(wire, NestingDetacher.withMaxDepth(20).detach(wire));
+
+    ExtendedExpression bounded =
+        NestingDetacher.withMaxDepth(20).withDetachedRelations().detach(wire);
     ExtendedExpression parsed = ExtendedExpression.parseFrom(bounded.toByteArray());
     assertTrue(parsed.getDetachedRelsCount() > 1);
     Rel reference = parsed.getAdvancedExtensions().getEnhancement().unpack(Rel.class);

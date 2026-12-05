@@ -24,14 +24,8 @@ public abstract class ExtendedExpression {
    * @return the declared version, defaulting to the specification used by this build
    */
   @Value.Default
-  public io.substrait.proto.Version getVersion() {
-    Plan.Version version = Plan.Version.DEFAULT_VERSION;
-    return io.substrait.proto.Version.newBuilder()
-        .setMajorNumber(version.getMajor())
-        .setMinorNumber(version.getMinor())
-        .setPatchNumber(version.getPatch())
-        .setProducer(version.getProducer().orElse(""))
-        .build();
+  public Plan.Version getVersion() {
+    return Plan.Version.DEFAULT_VERSION;
   }
 
   /**

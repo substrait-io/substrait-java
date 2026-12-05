@@ -20,15 +20,42 @@ import java.util.function.Predicate;
  * subtrees.
  */
 public final class DetachedSubtrees {
+  /**
+   * Maximum number of nested detached subtree resolutions allowed across both expression and
+   * relation tables, preventing a long chain of detached entries from overflowing the JVM stack.
+   */
+  public static final int MAX_RESOLUTION_DEPTH = 256;
+
+  private static final FieldDescriptor PLAN_REL_EXPRESSIONS =
+      PlanRel.getDescriptor().findFieldByNumber(PlanRel.DETACHED_EXPRESSIONS_FIELD_NUMBER);
+  private static final FieldDescriptor PLAN_REL_RELATIONS =
+      PlanRel.getDescriptor().findFieldByNumber(PlanRel.DETACHED_RELS_FIELD_NUMBER);
+  private static final FieldDescriptor EXTENDED_EXPRESSION_EXPRESSIONS =
+      ExtendedExpression.getDescriptor()
+          .findFieldByNumber(ExtendedExpression.DETACHED_EXPRESSIONS_FIELD_NUMBER);
+  private static final FieldDescriptor EXTENDED_EXPRESSION_RELATIONS =
+      ExtendedExpression.getDescriptor()
+          .findFieldByNumber(ExtendedExpression.DETACHED_RELS_FIELD_NUMBER);
+
   private static final DetachedSubtrees NONE =
-      new DetachedSubtrees(null, Collections.emptyList(), Collections.emptyList());
+      new DetachedSubtrees(null, null, null, Collections.emptyList(), Collections.emptyList());
 
   private final Table<Expression> expressions;
   private final Table<Rel> relations;
   private final Message container;
+  private final FieldDescriptor expressionTableField;
+  private final FieldDescriptor relationTableField;
+  private int resolutionDepth;
 
-  private DetachedSubtrees(Message container, List<Expression> expressions, List<Rel> relations) {
+  private DetachedSubtrees(
+      Message container,
+      FieldDescriptor expressionTableField,
+      FieldDescriptor relationTableField,
+      List<Expression> expressions,
+      List<Rel> relations) {
     this.container = container;
+    this.expressionTableField = expressionTableField;
+    this.relationTableField = relationTableField;
     this.expressions =
         new Table<>("expression", expressions, Expression::hasDetachedExpressionOrdinal);
     this.relations = new Table<>("relation", relations, Rel::hasDetachedRelOrdinal);
@@ -51,7 +78,11 @@ public final class DetachedSubtrees {
    */
   public static DetachedSubtrees of(PlanRel planRel) {
     return new DetachedSubtrees(
-        planRel, planRel.getDetachedExpressionsList(), planRel.getDetachedRelsList());
+        planRel,
+        PLAN_REL_EXPRESSIONS,
+        PLAN_REL_RELATIONS,
+        planRel.getDetachedExpressionsList(),
+        planRel.getDetachedRelsList());
   }
 
   /**
@@ -63,6 +94,8 @@ public final class DetachedSubtrees {
   public static DetachedSubtrees of(ExtendedExpression extendedExpression) {
     return new DetachedSubtrees(
         extendedExpression,
+        EXTENDED_EXPRESSION_EXPRESSIONS,
+        EXTENDED_EXPRESSION_RELATIONS,
         extendedExpression.getDetachedExpressionsList(),
         extendedExpression.getDetachedRelsList());
   }
@@ -96,6 +129,7 @@ public final class DetachedSubtrees {
         && containsAny(container);
   }
 
+  // TODO: Replace descriptor reflection with typed protobuf visitors.
   private boolean containsAny(Message message) {
     if (message instanceof Any) {
       return true;
@@ -121,13 +155,11 @@ public final class DetachedSubtrees {
 
   private boolean isReachable(Message message, FieldDescriptor field, int index) {
     if (message == container) {
-      switch (field.getName()) {
-        case "detached_expressions":
-          return expressions.referenced.get(index);
-        case "detached_rels":
-          return relations.referenced.get(index);
-        default:
-          break;
+      if (field.equals(expressionTableField)) {
+        return expressions.referenced.get(index);
+      }
+      if (field.equals(relationTableField)) {
+        return relations.referenced.get(index);
       }
     }
     return true;
@@ -202,11 +234,18 @@ public final class DetachedSubtrees {
         throw new IllegalArgumentException(
             String.format("Detached %s %d is itself a detached %s ordinal", kind, index, kind));
       }
+      if (resolutionDepth >= MAX_RESOLUTION_DEPTH) {
+        throw new IllegalArgumentException(
+            String.format(
+                "Detached subtree resolution depth exceeds limit of %d", MAX_RESOLUTION_DEPTH));
+      }
       referenced.set(ordinal);
       resolving.set(ordinal);
+      resolutionDepth++;
       try {
         return converter.apply(entry);
       } finally {
+        resolutionDepth--;
         resolving.clear(ordinal);
       }
     }

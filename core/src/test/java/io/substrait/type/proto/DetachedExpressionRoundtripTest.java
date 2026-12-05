@@ -14,6 +14,7 @@ import io.substrait.expression.Expression;
 import io.substrait.expression.ExpressionCreator;
 import io.substrait.expression.FieldReference;
 import io.substrait.expression.LambdaBuilder;
+import io.substrait.expression.proto.DetachedSubtrees;
 import io.substrait.expression.proto.NestingDetacher;
 import io.substrait.expression.proto.ProtoExpressionConverter;
 import io.substrait.extendedexpression.ExtendedExpression;
@@ -21,8 +22,11 @@ import io.substrait.extendedexpression.ExtendedExpressionProtoConverter;
 import io.substrait.extendedexpression.ImmutableExpressionReference;
 import io.substrait.extendedexpression.ImmutableExtendedExpression;
 import io.substrait.extendedexpression.ProtoExtendedExpressionConverter;
+import io.substrait.extension.AdvancedExtension;
 import io.substrait.extension.DefaultExtensionCatalog;
+import io.substrait.extension.ExtensionLookup;
 import io.substrait.extension.ExtensionProtoConverter;
+import io.substrait.extension.ProtoExtensionConverter;
 import io.substrait.plan.Plan;
 import io.substrait.plan.PlanProtoConverter;
 import io.substrait.plan.ProtoPlanConverter;
@@ -403,6 +407,113 @@ class DetachedExpressionRoundtripTest extends StringHolderRoundtripTestBase {
   }
 
   @Test
+  void extendedSubqueryUsesOverriddenProtoRelConverterForAdvancedExtensions() {
+    io.substrait.proto.Rel enhancedScan =
+        relProtoConverter.toProto(scan).toBuilder()
+            .setRead(
+                relProtoConverter.toProto(scan).getRead().toBuilder()
+                    .setCommon(
+                        io.substrait.proto.RelCommon.newBuilder()
+                            .setAdvancedExtension(
+                                io.substrait.proto.AdvancedExtension.newBuilder()
+                                    .setEnhancement(Any.pack(literal())))))
+            .build();
+    io.substrait.proto.ExtendedExpression wire =
+        io.substrait.proto.ExtendedExpression.newBuilder()
+            .setBaseSchema(planRel(scan).getRoot().getInput().getRead().getBaseSchema())
+            .addReferredExpr(
+                io.substrait.proto.ExpressionReference.newBuilder()
+                    .setExpression(subqueryOn(relOrdinal(0)))
+                    .addOutputNames("answer"))
+            .addDetachedRels(enhancedScan)
+            .build();
+
+    assertThrows(
+        UnsupportedOperationException.class,
+        () -> new ProtoExtendedExpressionConverter().from(wire));
+
+    ProtoExtensionConverter customExtensionConverter =
+        new ProtoExtensionConverter() {
+          @Override
+          protected AdvancedExtension.Enhancement enhancementFromAdvancedExtension(Any any) {
+            return new StringHolder(any.getTypeUrl());
+          }
+        };
+    ProtoExtendedExpressionConverter customConverter =
+        new ProtoExtendedExpressionConverter() {
+          @Override
+          protected ProtoRelConverter getProtoRelConverter(ExtensionLookup functionLookup) {
+            return new ProtoRelConverter(
+                functionLookup, extensionCollection, customExtensionConverter);
+          }
+        };
+    ExtendedExpression read = customConverter.from(wire);
+    ExtendedExpression.ExpressionReference ref =
+        (ExtendedExpression.ExpressionReference) read.getReferredExpressions().get(0);
+    Expression.ScalarSubquery subquery = (Expression.ScalarSubquery) ref.getExpression();
+    assertTrue(subquery.input().getCommonExtension().isPresent());
+    assertEquals(
+        new StringHolder(Any.pack(literal()).getTypeUrl()),
+        subquery.input().getCommonExtension().get().getEnhancement().orElseThrow());
+  }
+
+  @Test
+  void detachedResolutionDepthIsCappedAcrossBothTables() throws InvalidProtocolBufferException {
+    int limit = DetachedSubtrees.MAX_RESOLUTION_DEPTH;
+    io.substrait.proto.Rel leaf = relProtoConverter.toProto(scan);
+
+    // At the limit, a chain of detached relations resolves cleanly.
+    PlanRel.Builder atLimit = PlanRel.newBuilder().setRel(relOrdinal(0));
+    for (int i = 0; i < limit - 1; i++) {
+      atLimit.addDetachedRels(filterWithInput(relOrdinal(i + 1)));
+    }
+    atLimit.addDetachedRels(leaf);
+    Rel resolved = protoRelConverter.fromRel(PlanRel.parseFrom(atLimit.build().toByteArray()));
+    assertTrue(resolved instanceof Filter);
+
+    // A long chain of detached relations (deep enough to overflow a 1 MB stack without a cap)
+    // is rejected with IllegalArgumentException.
+    PlanRel.Builder tooDeepRels = PlanRel.newBuilder().setRel(relOrdinal(0));
+    for (int i = 0; i < 700; i++) {
+      tooDeepRels.addDetachedRels(filterWithInput(relOrdinal(i + 1)));
+    }
+    tooDeepRels.addDetachedRels(leaf);
+    PlanRel parsedRels = PlanRel.parseFrom(tooDeepRels.build().toByteArray());
+    IllegalArgumentException relError =
+        assertThrows(IllegalArgumentException.class, () -> protoRelConverter.fromRel(parsedRels));
+    assertTrue(relError.getMessage().contains("depth"), relError.getMessage());
+
+    // A chain of detached expressions exceeding the limit is also rejected.
+    PlanRel.Builder tooDeepExprs = PlanRel.newBuilder().setRel(condition(ordinal(0)));
+    for (int i = 0; i < limit; i++) {
+      tooDeepExprs.addDetachedExpressions(equal(ordinal(i + 1), literal()));
+    }
+    tooDeepExprs.addDetachedExpressions(literal());
+    PlanRel parsedExprs = PlanRel.parseFrom(tooDeepExprs.build().toByteArray());
+    IllegalArgumentException exprError =
+        assertThrows(IllegalArgumentException.class, () -> protoRelConverter.fromRel(parsedExprs));
+    assertTrue(exprError.getMessage().contains("depth"), exprError.getMessage());
+
+    // Alternating across detached_rels and detached_expressions shares the same depth cap.
+    int half = limit / 2;
+    PlanRel.Builder mixed = PlanRel.newBuilder().setRel(relOrdinal(0));
+    for (int i = 0; i < half; i++) {
+      mixed.addDetachedRels(condition(ordinal(i)));
+      mixed.addDetachedExpressions(subqueryOn(relOrdinal(i + 1)));
+    }
+    mixed.addDetachedRels(leaf);
+    PlanRel parsedMixed = PlanRel.parseFrom(mixed.build().toByteArray());
+    IllegalArgumentException mixedError =
+        assertThrows(IllegalArgumentException.class, () -> protoRelConverter.fromRel(parsedMixed));
+    assertTrue(mixedError.getMessage().contains("depth"), mixedError.getMessage());
+  }
+
+  private io.substrait.proto.Rel filterWithInput(io.substrait.proto.Rel input) {
+    io.substrait.proto.Rel rel = relProtoConverter.toProto(filterOn(sb.bool(true)));
+    return rel.toBuilder().setFilter(rel.getFilter().toBuilder().setInput(input)).build();
+  }
+
+  @Test
   void aCustomPlanRelDetailCannotLoseItsDetachedTargets() {
     ProtoRelConverter reader =
         new ProtoRelConverter(functionCollector, extensions) {
@@ -449,6 +560,9 @@ class DetachedExpressionRoundtripTest extends StringHolderRoundtripTestBase {
                     .setEnhancement(com.google.protobuf.Any.pack(relOrdinal(1))))
             .build();
     ExtendedExpression read = new ProtoExtendedExpressionConverter().from(wire);
+    assertEquals(
+        Plan.Version.builder().major(0).minor(108).patch(0).producer("test").build(),
+        read.getVersion());
     io.substrait.proto.ExtendedExpression written =
         new ExtendedExpressionProtoConverter().toProto(read);
     assertEquals(wire.getVersion(), written.getVersion());

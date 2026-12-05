@@ -71,6 +71,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.NonNull;
 
@@ -208,14 +209,13 @@ public class ProtoRelConverter {
       throw new IllegalArgumentException(
           "Only PlanRel roots are supported, got " + planRel.getRelTypeCase());
     }
-    DetachedSubtrees enclosing = enter(planRel);
-    try {
-      Plan.Root root = from(planRel.getRoot());
-      checkOpaquePlanRel();
-      return root;
-    } finally {
-      this.detachedSubtrees = enclosing;
-    }
+    return withDetachedSubtrees(
+        DetachedSubtrees.of(planRel),
+        () -> {
+          Plan.Root root = from(planRel.getRoot());
+          checkOpaquePlanRel();
+          return root;
+        });
   }
 
   /**
@@ -231,14 +231,13 @@ public class ProtoRelConverter {
       throw new IllegalArgumentException(
           "Expected a PlanRel holding a bare relation, got " + planRel.getRelTypeCase());
     }
-    DetachedSubtrees enclosing = enter(planRel);
-    try {
-      Rel rel = from(planRel.getRel());
-      checkOpaquePlanRel();
-      return rel;
-    } finally {
-      this.detachedSubtrees = enclosing;
-    }
+    return withDetachedSubtrees(
+        DetachedSubtrees.of(planRel),
+        () -> {
+          Rel rel = from(planRel.getRel());
+          checkOpaquePlanRel();
+          return rel;
+        });
   }
 
   // The Java plan model has no place to keep raw entries after conversion.
@@ -250,30 +249,33 @@ public class ProtoRelConverter {
   }
 
   /**
-   * Resolves ordinals against {@code planRel} from now on, returning what they resolved against.
+   * Runs {@code action} with detached expression and relation ordinals resolved against {@code
+   * detachedSubtrees}, restoring any enclosing detached subtrees afterward.
+   *
+   * @param detachedSubtrees the detached subtrees to resolve against during {@code action}
+   * @param action the conversion work to run within that detached-subtree scope
+   * @param <T> the result type of {@code action}
+   * @return the value returned by {@code action}
    */
-  private DetachedSubtrees enter(io.substrait.proto.PlanRel planRel) {
-    DetachedSubtrees enclosing = this.detachedSubtrees;
-    this.detachedSubtrees = DetachedSubtrees.of(planRel);
-    return enclosing;
+  public <T> T withDetachedSubtrees(DetachedSubtrees detachedSubtrees, Supplier<T> action) {
+    if (detachedSubtrees == null) {
+      throw new IllegalArgumentException("DetachedSubtrees is required");
+    }
+    if (action == null) {
+      throw new IllegalArgumentException("Action is required");
+    }
+    DetachedSubtrees enclosing = enter(detachedSubtrees);
+    try {
+      return action.get();
+    } finally {
+      this.detachedSubtrees = enclosing;
+    }
   }
 
-  /**
-   * Creates a relation converter for subqueries in one extended expression. All subqueries share
-   * that container's expression ordinal table.
-   *
-   * @param lookup resolves the extended expression's extension references
-   * @param extensions the extension collection
-   * @param container the containing extended expression
-   * @return the converter for its subqueries
-   */
-  public static ProtoRelConverter forExtendedExpression(
-      ExtensionLookup lookup,
-      ExtensionCollection extensions,
-      io.substrait.proto.ExtendedExpression container) {
-    ProtoRelConverter converter = new ProtoRelConverter(lookup, extensions);
-    converter.detachedSubtrees = DetachedSubtrees.of(container);
-    return converter;
+  private DetachedSubtrees enter(DetachedSubtrees next) {
+    DetachedSubtrees enclosing = this.detachedSubtrees;
+    this.detachedSubtrees = next;
+    return enclosing;
   }
 
   /**

@@ -3,6 +3,7 @@ package io.substrait.extendedexpression;
 import io.substrait.expression.proto.ExpressionProtoConverter;
 import io.substrait.expression.proto.NestingDetacher;
 import io.substrait.extension.ExtensionCollector;
+import io.substrait.plan.Plan;
 import io.substrait.proto.ExpressionReference;
 import io.substrait.proto.ExtendedExpression;
 import io.substrait.proto.Version;
@@ -20,8 +21,9 @@ public class ExtendedExpressionProtoConverter {
 
   /**
    * Creates a converter that uses {@link NestingDetacher#defaultDetacher()}, which leaves an
-   * extended expression unchanged unless its relations or expressions nest too deeply for protobuf
-   * parsers with default limits.
+   * extended expression unchanged unless its expressions nest too deeply for protobuf parsers with
+   * default limits. Callers targeting consumers that support {@code detached_rels} can opt in with
+   * {@link NestingDetacher#withDetachedRelations()}.
    */
   public ExtendedExpressionProtoConverter() {
     this(NestingDetacher.defaultDetacher());
@@ -101,7 +103,15 @@ public class ExtendedExpressionProtoConverter {
     if (extendedExpression.getAdvancedExtension().isPresent()) {
       builder.setAdvancedExtensions(extendedExpression.getAdvancedExtension().get());
     }
-    builder.setVersion(extendedExpression.getVersion());
+    Plan.Version declaredVersion = extendedExpression.getVersion();
+    Version.Builder versionBuilder =
+        Version.newBuilder()
+            .setMajorNumber(declaredVersion.getMajor())
+            .setMinorNumber(declaredVersion.getMinor())
+            .setPatchNumber(declaredVersion.getPatch());
+    declaredVersion.getGitHash().ifPresent(versionBuilder::setGitHash);
+    declaredVersion.getProducer().ifPresent(versionBuilder::setProducer);
+    builder.setVersion(versionBuilder.build());
     // Retain existing ordinals before appending any newly detached subtrees.
     builder.addAllDetachedExpressions(extendedExpression.getRetainedDetachedExpressions());
     builder.addAllDetachedRels(extendedExpression.getRetainedDetachedRelations());

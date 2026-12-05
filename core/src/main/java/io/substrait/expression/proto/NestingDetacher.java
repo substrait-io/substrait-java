@@ -18,21 +18,35 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
- * Bounds the protobuf nesting depth of a {@code PlanRel} or {@code ExtendedExpression}. The writer
- * first moves expression subtrees into {@code detached_expressions} (spec v0.105.0). If the
- * relation tree is still too deep, it uses {@code detached_rels} as well (spec v0.107.0).
+ * Bounds the protobuf nesting depth of a {@code PlanRel} or {@code ExtendedExpression}. By default,
+ * the writer moves expression subtrees into {@code detached_expressions} (spec v0.105.0). Callers
+ * targeting consumers that read {@code detached_rels} (spec v0.107.0) can opt in via {@link
+ * #withDetachedRelations()}, which tries expression detachment first and detaches relations only if
+ * the tree is still too deep.
  *
  * <p>Protobuf parsers limit how deeply messages may nest. The writer leaves a container unchanged
  * if it fits. It first tries to detach subtrees below half the limit, then tries shallower
  * subtrees. Each ordinal refers to an entry in the corresponding table in the same container.
  * Existing entries keep their ordinal positions.
  *
- * <p>If nesting inside a literal, type, or other indivisible message prevents the container from
- * fitting the limit, the writer returns the original container.
+ * <p>If nesting inside a literal, type, relation chain (unless relation detachment is enabled), or
+ * other indivisible message prevents the container from fitting the limit, the writer returns the
+ * original container.
  */
 public final class NestingDetacher {
   /** The default parse recursion limit of protobuf-java, and of the C++ and upb runtimes. */
   public static final int DEFAULT_MAX_DEPTH = 100;
+
+  private static final FieldDescriptor PLAN_REL_EXPRESSIONS =
+      PlanRel.getDescriptor().findFieldByNumber(PlanRel.DETACHED_EXPRESSIONS_FIELD_NUMBER);
+  private static final FieldDescriptor PLAN_REL_RELATIONS =
+      PlanRel.getDescriptor().findFieldByNumber(PlanRel.DETACHED_RELS_FIELD_NUMBER);
+  private static final FieldDescriptor EXTENDED_EXPRESSION_EXPRESSIONS =
+      ExtendedExpression.getDescriptor()
+          .findFieldByNumber(ExtendedExpression.DETACHED_EXPRESSIONS_FIELD_NUMBER);
+  private static final FieldDescriptor EXTENDED_EXPRESSION_RELATIONS =
+      ExtendedExpression.getDescriptor()
+          .findFieldByNumber(ExtendedExpression.DETACHED_RELS_FIELD_NUMBER);
 
   private enum Mode {
     BOUNDED,
@@ -43,8 +57,9 @@ public final class NestingDetacher {
   private static final NestingDetacher DEFAULT = withMaxDepth(DEFAULT_MAX_DEPTH);
   private static final NestingDetacher DISABLED = withMaxDepth(Integer.MAX_VALUE);
   private static final NestingDetacher EVERY_EXPRESSION =
-      new NestingDetacher(0, Mode.EVERY_EXPRESSION);
-  private static final NestingDetacher EVERY_SUBTREE = new NestingDetacher(0, Mode.EVERY_SUBTREE);
+      new NestingDetacher(0, Mode.EVERY_EXPRESSION, false);
+  private static final NestingDetacher EVERY_SUBTREE =
+      new NestingDetacher(0, Mode.EVERY_SUBTREE, true);
 
   /** Nesting depth of a {@code PlanRel} below the {@code Plan} it is parsed as part of. */
   private static final int PLAN_REL_DEPTH = 1;
@@ -55,15 +70,18 @@ public final class NestingDetacher {
 
   private final int maxDepth;
   private final Mode mode;
+  private final boolean allowDetachedRelations;
 
-  private NestingDetacher(int maxDepth, Mode mode) {
+  private NestingDetacher(int maxDepth, Mode mode, boolean allowDetachedRelations) {
     this.maxDepth = maxDepth;
     this.mode = mode;
+    this.allowDetachedRelations = allowDetachedRelations;
   }
 
   /**
-   * Returns a detacher that keeps a plan within the default parse recursion limit of {@value
-   * #DEFAULT_MAX_DEPTH}.
+   * Returns a detacher that keeps expression nesting within the default parse recursion limit of
+   * {@value #DEFAULT_MAX_DEPTH}. Relations stay inline unless opted in via {@link
+   * #withDetachedRelations()}.
    *
    * @return the default detacher
    */
@@ -102,7 +120,8 @@ public final class NestingDetacher {
 
   /**
    * Returns a detacher for a consumer that parses up to {@code maxDepth} levels of nesting below
-   * the root message, the root itself being at depth 0.
+   * the root message, the root itself being at depth 0. Relations stay inline unless opted in via
+   * {@link #withDetachedRelations()}.
    *
    * @param maxDepth the deepest nesting a consumer accepts
    * @return a detacher for that limit
@@ -111,7 +130,27 @@ public final class NestingDetacher {
     if (maxDepth < 0) {
       throw new IllegalArgumentException("maxDepth must not be negative: " + maxDepth);
     }
-    return new NestingDetacher(maxDepth, Mode.BOUNDED);
+    return new NestingDetacher(maxDepth, Mode.BOUNDED, false);
+  }
+
+  /**
+   * Returns a detacher with the same depth limit that may also move relations into {@code
+   * detached_rels} (spec v0.107.0) when detaching expressions alone does not fit.
+   *
+   * <p>Relation detachment is opt-in so producers only emit {@code detached_rels} for consumers
+   * that support them. On {@link #disabled()}, this returns the same disabled detacher; on {@link
+   * #everyExpression()}, it returns {@link #everySubtree()}.
+   *
+   * @return a detacher that may also detach relations
+   */
+  public NestingDetacher withDetachedRelations() {
+    if (mode == Mode.EVERY_EXPRESSION) {
+      return EVERY_SUBTREE;
+    }
+    if (mode == Mode.EVERY_SUBTREE || maxDepth == Integer.MAX_VALUE || allowDetachedRelations) {
+      return this;
+    }
+    return new NestingDetacher(maxDepth, Mode.BOUNDED, true);
   }
 
   /**
@@ -122,7 +161,7 @@ public final class NestingDetacher {
    *     detached
    */
   public PlanRel detach(PlanRel planRel) {
-    return bound(planRel, PLAN_REL_DEPTH);
+    return bound(planRel, PLAN_REL_EXPRESSIONS, PLAN_REL_RELATIONS, PLAN_REL_DEPTH);
   }
 
   /**
@@ -133,7 +172,8 @@ public final class NestingDetacher {
    *     can be detached
    */
   public ExtendedExpression detach(ExtendedExpression extendedExpression) {
-    return bound(extendedExpression, 0);
+    return bound(
+        extendedExpression, EXTENDED_EXPRESSION_EXPRESSIONS, EXTENDED_EXPRESSION_RELATIONS, 0);
   }
 
   /**
@@ -157,19 +197,40 @@ public final class NestingDetacher {
     return declared;
   }
 
-  private <M extends Message> M bound(M container, int containerDepth) {
+  private <M extends Message> M bound(
+      M container,
+      FieldDescriptor expressionTable,
+      FieldDescriptor relationTable,
+      int containerDepth) {
     int entryDepth = containerDepth + 1;
     if (mode != Mode.BOUNDED) {
       // A bare PlanRel.rel is only one level below the container.
-      return new Pass<>(container, entryDepth, containerDepth, mode == Mode.EVERY_SUBTREE).run();
+      return new Pass<>(
+              container,
+              expressionTable,
+              relationTable,
+              entryDepth,
+              containerDepth,
+              mode == Mode.EVERY_SUBTREE)
+          .run();
     }
     if (maxDepth == Integer.MAX_VALUE || fitsWhole(container, containerDepth)) {
       return container;
     }
     // Prefer the older expression-only encoding whenever it can meet the parser limit.
-    for (boolean detachRelations : new boolean[] {false, true}) {
+    boolean[] relationModes =
+        allowDetachedRelations ? new boolean[] {false, true} : new boolean[] {false};
+    for (boolean detachRelations : relationModes) {
       for (int threshold : new int[] {Math.max(maxDepth / 2, entryDepth), entryDepth}) {
-        M detached = new Pass<>(container, entryDepth, threshold, detachRelations).run();
+        M detached =
+            new Pass<>(
+                    container,
+                    expressionTable,
+                    relationTable,
+                    entryDepth,
+                    threshold,
+                    detachRelations)
+                .run();
         if (fitsWhole(detached, containerDepth)) {
           return detached;
         }
@@ -193,15 +254,20 @@ public final class NestingDetacher {
     private final FieldDescriptor relationTable;
     private final Map<Message, Integer> heights = new IdentityHashMap<>();
 
-    Pass(M container, int entryDepth, int threshold, boolean detachRelations) {
+    Pass(
+        M container,
+        FieldDescriptor expressionTable,
+        FieldDescriptor relationTable,
+        int entryDepth,
+        int threshold,
+        boolean detachRelations) {
       this.container = container;
       this.output = container.toBuilder();
+      this.expressionTable = expressionTable;
+      this.relationTable = relationTable;
       this.entryDepth = entryDepth;
       this.threshold = threshold;
       this.detachRelations = detachRelations;
-      Descriptor descriptor = container.getDescriptorForType();
-      this.expressionTable = descriptor.findFieldByName("detached_expressions");
-      this.relationTable = descriptor.findFieldByName("detached_rels");
     }
 
     @SuppressWarnings("unchecked")

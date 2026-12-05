@@ -48,6 +48,18 @@ public class PlanProtoConverter {
   }
 
   /**
+   * Constructor with a custom {@link NestingDetacher}.
+   *
+   * @param nestingDetacher bounds the nesting depth of each {@link PlanRel}, must not be null
+   */
+  public PlanProtoConverter(@NonNull final NestingDetacher nestingDetacher) {
+    this(
+        DefaultExtensionCatalog.DEFAULT_COLLECTION,
+        new ExtensionProtoConverter<>(),
+        nestingDetacher);
+  }
+
+  /**
    * Constructor with custom {@link ExtensionCollection} and {@link ExtensionProtoConverter}.
    *
    * @param extensionCollection custom {@link ExtensionCollection} to use, must not be null
@@ -64,8 +76,9 @@ public class PlanProtoConverter {
    * NestingDetacher}.
    *
    * <p>The other constructors use {@link NestingDetacher#defaultDetacher()}, which leaves a plan
-   * unchanged unless its relations or expressions nest too deeply for protobuf parsers with default
-   * limits.
+   * unchanged unless its expressions nest too deeply for protobuf parsers with default limits.
+   * Callers targeting consumers that support {@code detached_rels} can opt in with {@link
+   * NestingDetacher#withDetachedRelations()}.
    *
    * @param extensionCollection custom {@link ExtensionCollection} to use, must not be null
    * @param extensionProtoConverter custom {@link ExtensionProtoConverter} to use, must not be null
