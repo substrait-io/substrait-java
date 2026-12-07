@@ -6,6 +6,7 @@ import io.substrait.extension.ExtensionCollector;
 import io.substrait.proto.ExpressionReference;
 import io.substrait.proto.ExtendedExpression;
 import io.substrait.relation.AggregateFunctionProtoConverter;
+import io.substrait.relation.RelProtoConverter;
 import io.substrait.type.proto.TypeProtoConverter;
 import io.substrait.util.EmptyVisitationContext;
 
@@ -51,9 +52,10 @@ public class ExtendedExpressionProtoConverter {
     ExtendedExpression.Builder builder = ExtendedExpression.newBuilder();
     ExtensionCollector functionCollector = new ExtensionCollector();
 
+    RelProtoConverter relConverter = new RelProtoConverter(functionCollector);
     final ExpressionProtoConverter expressionProtoConverter =
-        new ExpressionProtoConverter(functionCollector, null);
-    final TypeProtoConverter typeProtoConverter = new TypeProtoConverter(functionCollector);
+        relConverter.getExpressionProtoConverter();
+    final TypeProtoConverter typeProtoConverter = relConverter.getTypeProtoConverter();
     final AggregateFunctionProtoConverter aggregateFunctionProtoConverter =
         new AggregateFunctionProtoConverter(
             functionCollector, expressionProtoConverter, typeProtoConverter);
