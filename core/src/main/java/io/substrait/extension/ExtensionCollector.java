@@ -50,7 +50,7 @@ public class ExtensionCollector extends AbstractExtensionLookup {
    * @param declaration the function declaration to reference
    * @return the function reference
    */
-  public int getFunctionReference(SimpleExtension.Function declaration) {
+  public int getFunctionReference(SimpleExtension.FunctionDeclaration declaration) {
     Integer i = funcMap.reverseGet(declaration.getAnchor());
     if (i != null) {
       return i;

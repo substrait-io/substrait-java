@@ -33,6 +33,7 @@ import io.substrait.relation.Rel;
 import io.substrait.relation.RelVisitor;
 import io.substrait.relation.Set;
 import io.substrait.relation.Sort;
+import io.substrait.relation.TableFunction;
 import io.substrait.relation.VirtualTableScan;
 import io.substrait.relation.physical.BroadcastExchange;
 import io.substrait.relation.physical.HashJoin;
@@ -197,6 +198,16 @@ public class RelSamples {
             .relAnchor(7)
             .build());
     samples.put(ConsistentPartitionWindow.class, consistentPartitionWindow());
+    samples.put(
+        TableFunction.class,
+        TableFunction.builder()
+            .declaration(
+                extensions.getTableFunction(
+                    SimpleExtension.FunctionAnchor.of(
+                        DefaultExtensionCatalog.FUNCTIONS_TABLE, "generate_series:i64_i64_i64")))
+            .addArguments(sb.i64(1), sb.i64(10), sb.i64(1))
+            .schema(R.struct(R.I64))
+            .build());
 
     // Physical relations
     samples.put(

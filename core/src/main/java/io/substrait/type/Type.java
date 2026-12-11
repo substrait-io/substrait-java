@@ -38,7 +38,10 @@ public interface Type extends TypeExpression, ParameterizedType, NullableType, F
 
   @Override
   default <R, C extends VisitationContext, E extends Throwable> R accept(
-      SimpleExtension.Function fnDef, int argIdx, FuncArgVisitor<R, C, E> fnArgVisitor, C context)
+      SimpleExtension.FunctionDeclaration fnDef,
+      int argIdx,
+      FuncArgVisitor<R, C, E> fnArgVisitor,
+      C context)
       throws E {
     return fnArgVisitor.visitType(fnDef, argIdx, this, context);
   }

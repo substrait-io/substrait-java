@@ -842,6 +842,42 @@ public class RelProtoConverter
   }
 
   @Override
+  public Rel visit(TableFunction tableFunction, EmptyVisitationContext context)
+      throws RuntimeException {
+    SimpleExtension.TableFunctionVariant declaration = tableFunction.getDeclaration();
+    FunctionArg.FuncArgVisitor<
+            io.substrait.proto.FunctionArgument, EmptyVisitationContext, RuntimeException>
+        argVisitor = FunctionArg.toProto(typeProtoConverter, exprProtoConverter);
+    List<FunctionArg> args = tableFunction.getArguments();
+
+    io.substrait.proto.TableFunction.Builder function =
+        io.substrait.proto.TableFunction.newBuilder()
+            .setFunctionReference(extensionCollector.getFunctionReference(declaration))
+            .addAllArguments(
+                IntStream.range(0, args.size())
+                    .mapToObj(
+                        i ->
+                            args.get(i)
+                                .accept(
+                                    declaration, i, argVisitor, EmptyVisitationContext.INSTANCE))
+                    .collect(Collectors.toList()))
+            .addAllOptions(
+                tableFunction.getOptions().stream()
+                    .map(ExpressionProtoConverter::from)
+                    .collect(Collectors.toList()))
+            .setSchema(toProto(tableFunction.getSchema()).getStruct());
+
+    io.substrait.proto.TableFunctionRel.Builder builder =
+        io.substrait.proto.TableFunctionRel.newBuilder()
+            .setCommon(common(tableFunction))
+            .setFunction(function);
+    tableFunction
+        .getExtension()
+        .ifPresent(ae -> builder.setAdvancedExtension(extensionProtoConverter.toProto(ae)));
+    return Rel.newBuilder().setTableFunction(builder).build();
+  }
+
+  @Override
   public Rel visit(Cross cross, EmptyVisitationContext context) throws RuntimeException {
     CrossRel.Builder builder =
         CrossRel.newBuilder()
