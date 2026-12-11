@@ -181,6 +181,22 @@ class ReadProjectionSuite extends SparkFunSuite with SharedSparkSession {
       }
   }
 
+  test("a masked read with a filter and emit round-trips through Spark") {
+    withScan("virtual table") {
+      scan =>
+        val masked = project(
+          scan,
+          columns(2, 0),
+          Optional.of(builder.fieldReference(scan, 2)),
+          Optional.of(builder.remap(1, 0)))
+        val sparkPlan = masked.accept(new ToLogicalPlan(spark), EmptyVisitationContext.INSTANCE)
+        val roundTripped = new ToSubstraitRel().visit(sparkPlan)
+
+        assertResult(masked.getRecordType)(roundTripped.getRecordType)
+        assertRows(roundTripped, Row(1L, true))
+    }
+  }
+
   test("root naming preserves the projected column types and values") {
     withScan("named table") {
       scan =>
