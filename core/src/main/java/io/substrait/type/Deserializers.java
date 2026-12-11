@@ -69,7 +69,7 @@ public class Deserializers {
         throws IOException, JsonProcessingException {
       String typeString = p.getValueAsString();
       try {
-        String urn = (String) ctxt.findInjectableValue(SimpleExtension.URN_LOCATOR_KEY, null, null);
+        String urn = (String) ctxt.getAttribute(SimpleExtension.URN_ATTRIBUTE_KEY);
         return TypeStringParser.parse(typeString, urn, converter);
       } catch (Exception ex) {
         throw JsonMappingException.from(
