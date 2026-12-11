@@ -269,7 +269,7 @@ class ToSparkExpression(
   }
 
   override def visitEnumArg(
-      fnDef: SimpleExtension.Function,
+      fnDef: SimpleExtension.FunctionDeclaration,
       argIdx: Int,
       e: EnumArg,
       context: EmptyVisitationContext): Expression = {

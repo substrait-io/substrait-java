@@ -31,7 +31,7 @@ class DefaultExpressionVisitor[T]
         s"not handled by visitor type ${getClass.getCanonicalName}.")
 
   override def visitType(
-      fnDef: SimpleExtension.Function,
+      fnDef: SimpleExtension.FunctionDeclaration,
       argIdx: Int,
       t: Type,
       context: EmptyVisitationContext): T =
@@ -39,7 +39,7 @@ class DefaultExpressionVisitor[T]
       s"FunctionArg $t not handled by visitor type ${getClass.getCanonicalName}.")
 
   override def visitEnumArg(
-      fnDef: SimpleExtension.Function,
+      fnDef: SimpleExtension.FunctionDeclaration,
       argIdx: Int,
       e: EnumArg,
       context: EmptyVisitationContext): T =
@@ -59,7 +59,7 @@ class DefaultExpressionVisitor[T]
   }
 
   override def visitExpr(
-      fnDef: SimpleExtension.Function,
+      fnDef: SimpleExtension.FunctionDeclaration,
       argIdx: Int,
       e: Expression,
       context: EmptyVisitationContext): T =

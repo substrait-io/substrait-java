@@ -108,7 +108,7 @@ public class EnumConverter {
   }
 
   static Optional<RexLiteral> toRex(
-      RexBuilder rexBuilder, SimpleExtension.Function fnDef, int argIdx, EnumArg e) {
+      RexBuilder rexBuilder, SimpleExtension.FunctionDeclaration fnDef, int argIdx, EnumArg e) {
     ArgAnchor aAnch = argAnchor(fnDef, argIdx);
     Optional<Class<? extends Enum<?>>> v =
         Optional.ofNullable(calciteEnumMap.getOrDefault(aAnch, null));
@@ -126,7 +126,7 @@ public class EnumConverter {
   }
 
   private static Optional<SimpleExtension.EnumArgument> findEnumArg(
-      SimpleExtension.Function function, ArgAnchor enumAnchor) {
+      SimpleExtension.FunctionDeclaration function, ArgAnchor enumAnchor) {
 
     if (enumAnchor.fn == function.getAnchor()) {
       return Optional.empty();
@@ -203,7 +203,7 @@ public class EnumConverter {
     return new ArgAnchor(SimpleExtension.FunctionAnchor.of(fnNS, fnSig), argIdx);
   }
 
-  private static ArgAnchor argAnchor(SimpleExtension.Function fnDef, int argIdx) {
+  private static ArgAnchor argAnchor(SimpleExtension.FunctionDeclaration fnDef, int argIdx) {
     return new ArgAnchor(
         SimpleExtension.FunctionAnchor.of(fnDef.getAnchor().urn(), fnDef.getAnchor().key()),
         argIdx);

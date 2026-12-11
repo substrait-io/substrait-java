@@ -26,6 +26,7 @@ import io.substrait.relation.Rel.Remap;
 import io.substrait.relation.RelVisitor;
 import io.substrait.relation.Set;
 import io.substrait.relation.Sort;
+import io.substrait.relation.TableFunction;
 import io.substrait.relation.VirtualTableScan;
 import io.substrait.relation.files.FileOrFiles;
 import io.substrait.relation.physical.BroadcastExchange;
@@ -472,6 +473,18 @@ public class SubstraitStringify extends ParentStringify
             i -> {
               sb.append(i.accept(this, context));
             });
+    return getOutdent(sb);
+  }
+
+  @Override
+  public String visit(TableFunction tableFunction, EmptyVisitationContext context)
+      throws RuntimeException {
+    StringBuilder sb =
+        getIndent()
+            .append("TableFunction:: ")
+            .append(tableFunction.getDeclaration().key())
+            .append(" ")
+            .append(getRemap(tableFunction));
     return getOutdent(sb);
   }
 }
