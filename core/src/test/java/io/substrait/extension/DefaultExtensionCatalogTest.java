@@ -36,7 +36,10 @@ class DefaultExtensionCatalogTest {
           "functions_aggregate_decimal_output.yaml",
           // functions_geometry.yaml defines user-defined types (u!geometry) that are not
           // supported by Calcite's type conversion in isthmus.
-          "functions_geometry.yaml");
+          "functions_geometry.yaml",
+          // functions_table.yaml defines table functions, which are invoked by TableFunctionRel.
+          // That relation is not supported yet, so nothing could call them.
+          "functions_table.yaml");
 
   private static final ObjectMapper YAML_MAPPER = new ObjectMapper(new YAMLFactory());
 

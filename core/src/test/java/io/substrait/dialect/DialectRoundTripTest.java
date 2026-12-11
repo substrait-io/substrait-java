@@ -84,6 +84,7 @@ class DialectRoundTripTest {
         .addSupportedExpressions(SupportedExpression.of(ExpressionKind.LITERAL))
         .addSupportedExpressions(SupportedExpression.of(ExpressionKind.LAMBDA))
         .addSupportedExpressions(SupportedExpression.of(ExpressionKind.LAMBDA_INVOCATION))
+        .addSupportedExpressions(SupportedExpression.of(ExpressionKind.NAMED_LAMBDA_REFERENCE))
         .addSupportedExpressions(
             SupportedExpression.builder()
                 .expression(ExpressionKind.CAST)
