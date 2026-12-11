@@ -103,16 +103,28 @@ class ReadProjectionSuite extends SparkFunSuite with SharedSparkSession {
         }
       }
 
-      test(s"read projection on $kind rejects reordered or repeated mask fields") {
+      test(s"read projection on $kind follows the listed mask order") {
         withScan(kind) {
           scan =>
-            Seq(columns(2, 0), columns(0, 0), columns(0, 2, 1)).foreach {
+            assertRows(project(scan, columns(2, 0)), Row(true, 1L), Row(false, 2L), Row(null, 3L))
+            assertRows(
+              project(scan, columns(2, 0), emit = Optional.of(builder.remap(1, 0))),
+              Row(1L, true),
+              Row(2L, false),
+              Row(3L, null))
+        }
+      }
+
+      test(s"read projection on $kind rejects repeated mask fields") {
+        withScan(kind) {
+          scan =>
+            Seq(columns(0, 0), columns(0, 2, 0)).foreach {
               mask =>
                 val error = intercept[UnsupportedOperationException] {
                   project(scan, mask)
                     .accept(new ToLogicalPlan(spark), EmptyVisitationContext.INSTANCE)
                 }
-                assert(error.getMessage.contains("schema order"))
+                assert(error.getMessage.contains("distinct fields"))
             }
         }
       }

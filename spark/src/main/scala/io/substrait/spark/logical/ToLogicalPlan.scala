@@ -603,9 +603,9 @@ class ToLogicalPlan(val spark: AnyRef = SparkCompat.instance.getOrCreateSparkSes
           }
           item.getField
       }
-      if (fields.zip(fields.drop(1)).exists { case (first, second) => first >= second }) {
+      if (fields.distinct.size != fields.size) {
         throw new UnsupportedOperationException(
-          "A read projection must select columns in schema order; use emit to reorder or repeat columns")
+          "A read projection requires distinct fields. Use emit to repeat columns.")
       }
       remap(filtered, Optional.of(relation.Rel.Remap.of(fields.map(Int.box).asJava)))
     } else {
