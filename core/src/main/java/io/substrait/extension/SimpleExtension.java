@@ -448,7 +448,10 @@ public class SimpleExtension {
 
   /**
    * A function as declared in an extension YAML file. Contains fields shared by scalar, aggregate,
-   * window and table functions
+   * window and table functions.
+   *
+   * <p>The {@link Value.Lazy} defaults are memoized in Immutables-generated implementations, as
+   * they are on hot lookup paths.
    */
   public interface FunctionDeclaration {
     /**
@@ -492,6 +495,7 @@ public class SimpleExtension {
      *
      * @return the key
      */
+    @Value.Lazy
     default String key() {
       return constructFunctionSignature(name(), args());
     }
@@ -501,6 +505,7 @@ public class SimpleExtension {
      *
      * @return the anchor
      */
+    @Value.Lazy
     default FunctionAnchor getAnchor() {
       return FunctionAnchor.of(urn(), key());
     }
@@ -510,6 +515,7 @@ public class SimpleExtension {
      *
      * @return the required Arguments
      */
+    @Value.Lazy
     default List<Argument> requiredArguments() {
       return args().stream().filter(Argument::required).collect(Collectors.toList());
     }
@@ -588,13 +594,6 @@ public class SimpleExtension {
     @JacksonInject(FunctionContext.DEPRECATION_STATUS)
     public abstract Optional<DeprecationStatus> deprecated();
 
-    // Memoized forms of the FunctionDeclaration defaults, which are on hot lookup paths.
-    @Override
-    @Value.Lazy
-    public List<Argument> requiredArguments() {
-      return FunctionDeclaration.super.requiredArguments();
-    }
-
     @Override
     public String toString() {
       return key();
@@ -617,12 +616,6 @@ public class SimpleExtension {
      */
     @Nullable
     public abstract Boolean ordered();
-
-    @Override
-    @Value.Lazy
-    public FunctionAnchor getAnchor() {
-      return FunctionDeclaration.super.getAnchor();
-    }
 
     /**
      * Returns the return Type.
@@ -652,12 +645,6 @@ public class SimpleExtension {
       // expected output
       // type of %s for %s.", outputType, returnType(), this.key()));
       //      }
-    }
-
-    @Override
-    @Value.Lazy
-    public String key() {
-      return FunctionDeclaration.super.key();
     }
 
     /**
@@ -1109,25 +1096,6 @@ public class SimpleExtension {
      * @return the schema expression, which must resolve to a non-nullable struct
      */
     public abstract Optional<TypeExpression> schema();
-
-    // Memoized forms of the FunctionDeclaration defaults, which are on hot lookup paths.
-    @Override
-    @Value.Lazy
-    public String key() {
-      return FunctionDeclaration.super.key();
-    }
-
-    @Override
-    @Value.Lazy
-    public FunctionAnchor getAnchor() {
-      return FunctionDeclaration.super.getAnchor();
-    }
-
-    @Override
-    @Value.Lazy
-    public List<Argument> requiredArguments() {
-      return FunctionDeclaration.super.requiredArguments();
-    }
 
     @Override
     public String toString() {
