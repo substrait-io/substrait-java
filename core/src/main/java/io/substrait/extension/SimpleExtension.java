@@ -1052,12 +1052,13 @@ public class SimpleExtension {
   @Value.Immutable
   public abstract static class ExtensionCollection {
     @Value.Lazy
-    Set<String> functionUrns() {
-      return Stream.concat(
-              Stream.concat(
-                  scalarFunctions().stream().map(Function::urn),
-                  aggregateFunctions().stream().map(Function::urn)),
-              windowFunctions().stream().map(Function::urn))
+    Set<String> extensionUrns() {
+      return Stream.of(
+              scalarFunctions().stream().map(Function::urn),
+              aggregateFunctions().stream().map(Function::urn),
+              windowFunctions().stream().map(Function::urn),
+              types().stream().map(Type::urn))
+          .flatMap(java.util.function.Function.identity())
           .collect(Collectors.toSet());
     }
 
@@ -1187,11 +1188,11 @@ public class SimpleExtension {
      * @return the contains Urn
      */
     public boolean containsUrn(String urn) {
-      return functionUrns().contains(urn) || types().stream().anyMatch(t -> t.urn().equals(urn));
+      return extensionUrns().contains(urn);
     }
 
     private void checkUrn(String name) {
-      if (functionUrns().contains(name)) {
+      if (extensionUrns().contains(name)) {
         return;
       }
 
