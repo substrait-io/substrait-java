@@ -6,7 +6,6 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.InjectableValues;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
@@ -47,9 +46,16 @@ import org.slf4j.LoggerFactory;
 public class SimpleExtension {
   private static final Logger LOGGER = LoggerFactory.getLogger(SimpleExtension.class);
 
-  // Key for looking up URN in InjectableValues
-  /** Metadata key identifying the extension URN. */
-  public static final String URN_LOCATOR_KEY = "urn";
+  /** Deserialization attribute key for the URN of the extension being loaded. */
+  public static final String URN_ATTRIBUTE_KEY = "io.substrait.extension.urn";
+
+  private static final ObjectMapper EXTENSION_MAPPER =
+      new ObjectMapper(new YAMLFactory())
+          .enable(DeserializationFeature.ACCEPT_SINGLE_VALUE_AS_ARRAY)
+          .registerModule(new Jdk8Module())
+          .registerModule(Deserializers.MODULE)
+          .registerModule(FunctionContext.module())
+          .setInjectableValues(FunctionContext.INJECTABLE_VALUES);
 
   private static final Predicate<String> URN_CHECKER =
       Pattern.compile("^extension:[^:]+:[^:]+$").asPredicate();
@@ -65,17 +71,6 @@ public class SimpleExtension {
       throw new IllegalArgumentException(
           "URN must follow format 'extension:<namespace>:<name>', got: " + urn);
     }
-  }
-
-  private static ObjectMapper objectMapper(String urn) {
-    InjectableValues.Std iv = new InjectableValues.Std();
-    iv.addValue(URN_LOCATOR_KEY, urn);
-
-    return new ObjectMapper(new YAMLFactory())
-        .enable(DeserializationFeature.ACCEPT_SINGLE_VALUE_AS_ARRAY)
-        .registerModule(new Jdk8Module())
-        .registerModule(Deserializers.MODULE)
-        .setInjectableValues(iv);
   }
 
   /** Enumerates the supported nullability values. */
@@ -427,23 +422,16 @@ public class SimpleExtension {
      *
      * @return the name
      */
-    @Value.Default
-    public String name() {
-      // we can't use null detection here since we initially construct this with a parent name.
-      return "";
-    }
+    @JacksonInject(FunctionContext.NAME)
+    public abstract String name();
 
     /**
      * Returns the urn.
      *
      * @return the urn
      */
-    @Value.Default
-    public String urn() {
-      // we can't use null detection here since we initially construct this without a urn, then
-      // resolve later.
-      return "";
-    }
+    @JacksonInject(URN_ATTRIBUTE_KEY)
+    public abstract String urn();
 
     /**
      * Returns the variadic.
@@ -455,24 +443,16 @@ public class SimpleExtension {
     /**
      * Returns the description.
      *
+     * <p>An impl-level description takes precedence over the function-level description when
+     * present.
+     *
      * @return the description
      */
+    @JacksonInject(FunctionContext.DESCRIPTION)
     @Value.Default
     @Nullable
     public String description() {
       return "";
-    }
-
-    /**
-     * Resolves the effective description for this implementation. An implementation-level
-     * description (parsed into {@link #description()}) documents overload-specific behavior and
-     * takes precedence over the parent function's description when present.
-     */
-    String resolveDescription(String functionDescription) {
-      String implDescription = description();
-      return implDescription == null || implDescription.isEmpty()
-          ? functionDescription
-          : implDescription;
     }
 
     /**
@@ -492,15 +472,22 @@ public class SimpleExtension {
     /**
      * Returns the metadata.
      *
+     * <p>Impl-level metadata takes precedence over the function-level metadata when present.
+     *
      * @return the metadata
      */
+    @JacksonInject(FunctionContext.METADATA)
     public abstract Optional<Map<String, Object>> metadata();
 
     /**
-     * Returns the deprecated.
+     * Returns the deprecation status.
+     *
+     * <p>Impl-level deprecation status takes precedence over the function-level deprecation status
+     * when present.
      *
      * @return the deprecated
      */
+    @JacksonInject(FunctionContext.DEPRECATION_STATUS)
     public abstract Optional<DeprecationStatus> deprecated();
 
     /**
@@ -736,45 +723,13 @@ public class SimpleExtension {
      * @return the impls
      */
     public abstract List<ScalarFunctionVariant> impls();
-
-    /**
-     * Returns the resolve for the given arguments.
-     *
-     * @param urn the urn
-     * @return the resolve
-     */
-    public Stream<ScalarFunctionVariant> resolve(String urn) {
-      return impls().stream()
-          .map(f -> f.resolve(urn, name(), description(), metadata(), deprecated()));
-    }
   }
 
   /** Describes a scalar function variant provided by a simple extension. */
   @JsonDeserialize(as = ImmutableSimpleExtension.ScalarFunctionVariant.class)
   @JsonSerialize(as = ImmutableSimpleExtension.ScalarFunctionVariant.class)
   @Value.Immutable
-  public abstract static class ScalarFunctionVariant extends Function {
-    ScalarFunctionVariant resolve(
-        String urn,
-        String name,
-        String description,
-        Optional<Map<String, Object>> metadata,
-        Optional<DeprecationStatus> deprecated) {
-      return ImmutableSimpleExtension.ScalarFunctionVariant.builder()
-          .urn(urn)
-          .name(name)
-          .description(resolveDescription(description))
-          .nullability(nullability())
-          .args(args())
-          .options(options())
-          .metadata(metadata)
-          .deprecated(deprecated().isPresent() ? deprecated() : deprecated)
-          .ordered(ordered())
-          .variadic(variadic())
-          .returnType(returnType())
-          .build();
-    }
-  }
+  public abstract static class ScalarFunctionVariant extends Function {}
 
   /** Describes an aggregate function provided by a simple extension. */
   @JsonDeserialize(as = ImmutableSimpleExtension.AggregateFunction.class)
@@ -817,17 +772,6 @@ public class SimpleExtension {
      * @return the impls
      */
     public abstract List<AggregateFunctionVariant> impls();
-
-    /**
-     * Returns the resolve for the given arguments.
-     *
-     * @param urn the urn
-     * @return the resolve
-     */
-    public Stream<AggregateFunctionVariant> resolve(String urn) {
-      return impls().stream()
-          .map(f -> f.resolve(urn, name(), description(), metadata(), deprecated()));
-    }
   }
 
   /** Describes a window function provided by a simple extension. */
@@ -873,17 +817,6 @@ public class SimpleExtension {
     public abstract List<WindowFunctionVariant> impls();
 
     /**
-     * Returns the resolve for the given arguments.
-     *
-     * @param urn the urn
-     * @return the resolve
-     */
-    public Stream<WindowFunctionVariant> resolve(String urn) {
-      return impls().stream()
-          .map(f -> f.resolve(urn, name(), description(), metadata(), deprecated()));
-    }
-
-    /**
      * Creates a new builder.
      *
      * @return a new builder
@@ -921,29 +854,6 @@ public class SimpleExtension {
      */
     @Nullable
     public abstract TypeExpression intermediate();
-
-    AggregateFunctionVariant resolve(
-        String urn,
-        String name,
-        String description,
-        Optional<Map<String, Object>> metadata,
-        Optional<DeprecationStatus> deprecated) {
-      return ImmutableSimpleExtension.AggregateFunctionVariant.builder()
-          .urn(urn)
-          .name(name)
-          .description(resolveDescription(description))
-          .nullability(nullability())
-          .args(args())
-          .options(options())
-          .metadata(metadata)
-          .deprecated(deprecated().isPresent() ? deprecated() : deprecated)
-          .ordered(ordered())
-          .variadic(variadic())
-          .decomposability(decomposability())
-          .intermediate(intermediate())
-          .returnType(returnType())
-          .build();
-    }
   }
 
   /** Describes a window function variant provided by a simple extension. */
@@ -987,30 +897,6 @@ public class SimpleExtension {
       return super.toString();
     }
 
-    WindowFunctionVariant resolve(
-        String urn,
-        String name,
-        String description,
-        Optional<Map<String, Object>> metadata,
-        Optional<DeprecationStatus> deprecated) {
-      return ImmutableSimpleExtension.WindowFunctionVariant.builder()
-          .urn(urn)
-          .name(name)
-          .description(resolveDescription(description))
-          .nullability(nullability())
-          .args(args())
-          .options(options())
-          .metadata(metadata)
-          .deprecated(deprecated().isPresent() ? deprecated() : deprecated)
-          .ordered(ordered())
-          .variadic(variadic())
-          .decomposability(decomposability())
-          .intermediate(intermediate())
-          .returnType(returnType())
-          .windowType(windowType())
-          .build();
-    }
-
     /**
      * Creates a new builder.
      *
@@ -1048,7 +934,7 @@ public class SimpleExtension {
      *
      * @return the urn
      */
-    @JacksonInject(SimpleExtension.URN_LOCATOR_KEY)
+    @JacksonInject(SimpleExtension.URN_ATTRIBUTE_KEY)
     public abstract String urn();
 
     // TODO: Handle conversion of structure object to Named Struct representation
@@ -1162,22 +1048,6 @@ public class SimpleExtension {
           + (scalars() == null ? 0 : scalars().size())
           + (aggregates() == null ? 0 : aggregates().size())
           + (windows() == null ? 0 : windows().size());
-    }
-
-    /**
-     * Returns the resolve for the given arguments.
-     *
-     * @param urn the urn
-     * @return the resolve
-     */
-    public Stream<SimpleExtension.Function> resolve(String urn) {
-      return Stream.concat(
-          Stream.concat(
-              scalars() == null ? Stream.of() : scalars().stream().flatMap(f -> f.resolve(urn)),
-              aggregates() == null
-                  ? Stream.of()
-                  : aggregates().stream().flatMap(f -> f.resolve(urn))),
-          windows() == null ? Stream.of() : windows().stream().flatMap(f -> f.resolve(urn)));
     }
   }
 
@@ -1459,9 +1329,8 @@ public class SimpleExtension {
    */
   public static ExtensionCollection load(String content) {
     try {
-      // Parse with basic YAML mapper first to extract URN
-      ObjectMapper basicYamlMapper = new ObjectMapper(new YAMLFactory());
-      com.fasterxml.jackson.databind.JsonNode rootNode = basicYamlMapper.readTree(content);
+      // Parse first to extract the URN
+      com.fasterxml.jackson.databind.JsonNode rootNode = EXTENSION_MAPPER.readTree(content);
       com.fasterxml.jackson.databind.JsonNode urnNode = rootNode.get("urn");
       if (urnNode == null) {
         throw new IllegalArgumentException("Extension YAML file must contain a 'urn' field");
@@ -1469,7 +1338,11 @@ public class SimpleExtension {
       String urn = urnNode.asText();
       validateUrn(urn);
 
-      ExtensionSignatures doc = objectMapper(urn).readValue(content, ExtensionSignatures.class);
+      ExtensionSignatures doc =
+          EXTENSION_MAPPER
+              .readerFor(ExtensionSignatures.class)
+              .withAttribute(URN_ATTRIBUTE_KEY, urn)
+              .readValue(rootNode);
 
       return buildExtensionCollection(doc);
     } catch (IOException e) {
@@ -1511,16 +1384,16 @@ public class SimpleExtension {
     validateUrn(urn);
     List<ScalarFunctionVariant> scalarFunctionVariants =
         extensionSignatures.scalars().stream()
-            .flatMap(t -> t.resolve(urn))
+            .flatMap(t -> t.impls().stream())
             .collect(Collectors.toList());
 
     List<AggregateFunctionVariant> aggregateFunctionVariants =
         extensionSignatures.aggregates().stream()
-            .flatMap(t -> t.resolve(urn))
+            .flatMap(t -> t.impls().stream())
             .collect(Collectors.toList());
 
     Stream<WindowFunctionVariant> windowFunctionVariants =
-        extensionSignatures.windows().stream().flatMap(t -> t.resolve(urn));
+        extensionSignatures.windows().stream().flatMap(t -> t.impls().stream());
 
     // Aggregate functions can be used as Window Functions
     Stream<WindowFunctionVariant> windowAggFunctionVariants =
