@@ -375,7 +375,9 @@ public abstract class FunctionConverter<
         String key = func.key();
         directMap.put(key, func);
         if (func.requiredArguments().size() != func.args().size()) {
-          directMap.put(F.constructKey(substraitName, func.requiredArguments()), func);
+          directMap.put(
+              SimpleExtension.constructFunctionSignature(substraitName, func.requiredArguments()),
+              func);
         }
       }
       this.directMap = directMap.build();

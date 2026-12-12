@@ -405,30 +405,158 @@ public class SimpleExtension {
     }
   }
 
-  /** Describes a function provided by a simple extension. */
-  public abstract static class Function {
+  /**
+   * Returns the function signature for the given name and declared arguments (for example {@code
+   * add:i64_i64}).
+   *
+   * @param name the function name
+   * @param arguments the declared arguments
+   * @return the function signature
+   */
+  public static String constructFunctionSignature(String name, List<Argument> arguments) {
+    try {
+      return name
+          + ":"
+          + arguments.stream().map(Argument::toTypeString).collect(Collectors.joining("_"));
+    } catch (UnsupportedOperationException ex) {
+      throw new UnsupportedOperationException(
+          String.format("Failure converting types of function %s.", name), ex);
+    }
+  }
+
+  /**
+   * Returns the function signature for the given name and argument types (for example {@code
+   * add:i64_i64}).
+   *
+   * @param name the function name
+   * @param argTypes the argument types
+   * @return the function signature
+   */
+  public static String constructFunctionSignatureFromTypes(
+      String name, List<io.substrait.type.Type> argTypes) {
+    try {
+      return name
+          + ":"
+          + argTypes.stream()
+              .map(t -> t.accept(ToTypeString.INSTANCE))
+              .collect(Collectors.joining("_"));
+    } catch (UnsupportedOperationException ex) {
+      throw new UnsupportedOperationException(
+          String.format("Failure converting types of function %s.", name), ex);
+    }
+  }
+
+  /**
+   * A function as declared in an extension YAML file. Contains fields shared by scalar, aggregate,
+   * window and table functions.
+   *
+   * <p>The {@link Value.Lazy} defaults are memoized in Immutables-generated implementations, as
+   * they are on hot lookup paths.
+   */
+  public interface FunctionDeclaration {
     /**
      * Returns the name.
      *
      * @return the name
      */
-    @JacksonInject(FunctionContext.NAME)
-    public abstract String name();
+    String name();
 
     /**
      * Returns the urn.
      *
      * @return the urn
      */
-    @JacksonInject(URN_ATTRIBUTE_KEY)
-    public abstract String urn();
+    String urn();
 
     /**
-     * Returns the variadic.
+     * Returns the variadic behavior, if the final argument is variadic.
      *
-     * @return the variadic
+     * @return the variadic behavior
      */
-    public abstract Optional<VariadicBehavior> variadic();
+    Optional<VariadicBehavior> variadic();
+
+    /**
+     * Returns the args.
+     *
+     * @return the args
+     */
+    List<Argument> args();
+
+    /**
+     * Returns the options.
+     *
+     * @return the options
+     */
+    Map<String, Option> options();
+
+    /**
+     * Returns the key, which identifies the function within its URN (for example {@code
+     * add:i64_i64}).
+     *
+     * @return the key
+     */
+    @Value.Lazy
+    default String key() {
+      return constructFunctionSignature(name(), args());
+    }
+
+    /**
+     * Returns the anchor, which identifies the function by URN and key.
+     *
+     * @return the anchor
+     */
+    @Value.Lazy
+    default FunctionAnchor getAnchor() {
+      return FunctionAnchor.of(urn(), key());
+    }
+
+    /**
+     * Returns the required Arguments.
+     *
+     * @return the required Arguments
+     */
+    @Value.Lazy
+    default List<Argument> requiredArguments() {
+      return args().stream().filter(Argument::required).collect(Collectors.toList());
+    }
+
+    /**
+     * Returns the range of argument counts that this declaration accepts.
+     *
+     * @return the range
+     */
+    default Util.IntRange getRange() {
+      // end range is exclusive so add one to size.
+      int max =
+          variadic()
+              .map(
+                  t -> {
+                    OptionalInt optionalMax = t.getMax();
+                    IntStream stream =
+                        optionalMax.isPresent()
+                            ? IntStream.of(optionalMax.getAsInt())
+                            : IntStream.empty();
+                    return stream
+                        .map(x -> args().size() - 1 + x + 1)
+                        .findFirst()
+                        .orElse(Integer.MAX_VALUE);
+                  })
+              .orElse(args().size() + 1);
+      int min =
+          variadic().map(t -> args().size() - 1 + t.getMin()).orElse(requiredArguments().size());
+      return Util.IntRange.of(min, max);
+    }
+  }
+
+  /** Describes a function provided by a simple extension. */
+  public abstract static class Function implements FunctionDeclaration {
+    @Override
+    @JacksonInject(FunctionContext.NAME)
+    public abstract String name();
+
+    @Override
+    @JacksonInject(URN_ATTRIBUTE_KEY)
+    public abstract String urn();
 
     /**
      * Returns the description.
@@ -444,20 +572,6 @@ public class SimpleExtension {
     public String description() {
       return "";
     }
-
-    /**
-     * Returns the args.
-     *
-     * @return the args
-     */
-    public abstract List<Argument> args();
-
-    /**
-     * Returns the options.
-     *
-     * @return the options
-     */
-    public abstract Map<String, Option> options();
 
     /**
      * Returns the metadata.
@@ -479,16 +593,6 @@ public class SimpleExtension {
      */
     @JacksonInject(FunctionContext.DEPRECATION_STATUS)
     public abstract Optional<DeprecationStatus> deprecated();
-
-    /**
-     * Returns the required Arguments.
-     *
-     * @return the required Arguments
-     */
-    @Value.Lazy
-    public List<Argument> requiredArguments() {
-      return args().stream().filter(Argument::required).collect(Collectors.toList());
-    }
 
     @Override
     public String toString() {
@@ -514,88 +618,12 @@ public class SimpleExtension {
     public abstract Boolean ordered();
 
     /**
-     * Returns the anchor.
-     *
-     * @return the anchor
-     */
-    @Value.Lazy
-    public FunctionAnchor getAnchor() {
-      return FunctionAnchor.of(urn(), key());
-    }
-
-    /**
      * Returns the return Type.
      *
      * @return the return Type
      */
     @JsonProperty(value = "return")
     public abstract TypeExpression returnType();
-
-    /**
-     * Returns the construct Key From Types for the given arguments.
-     *
-     * @param name the name
-     * @param arguments the arguments
-     * @return the construct Key From Types
-     */
-    public static String constructKeyFromTypes(
-        String name, List<io.substrait.type.Type> arguments) {
-      try {
-        return name
-            + ":"
-            + arguments.stream()
-                .map(t -> t.accept(ToTypeString.INSTANCE))
-                .collect(Collectors.joining("_"));
-      } catch (UnsupportedOperationException ex) {
-        throw new UnsupportedOperationException(
-            String.format("Failure converting types of function %s.", name), ex);
-      }
-    }
-
-    /**
-     * Returns the construct Key for the given arguments.
-     *
-     * @param name the name
-     * @param arguments the arguments
-     * @return the construct Key
-     */
-    public static String constructKey(String name, List<Argument> arguments) {
-      try {
-        return name
-            + ":"
-            + arguments.stream().map(Argument::toTypeString).collect(Collectors.joining("_"));
-      } catch (UnsupportedOperationException ex) {
-        throw new UnsupportedOperationException(
-            String.format("Failure converting types of function %s.", name), ex);
-      }
-    }
-
-    /**
-     * Returns the range.
-     *
-     * @return the range
-     */
-    public Util.IntRange getRange() {
-      // end range is exclusive so add one to size.
-      int max =
-          variadic()
-              .map(
-                  t -> {
-                    OptionalInt optionalMax = t.getMax();
-                    IntStream stream =
-                        optionalMax.isPresent()
-                            ? IntStream.of(optionalMax.getAsInt())
-                            : IntStream.empty();
-                    return stream
-                        .map(x -> args().size() - 1 + x + 1)
-                        .findFirst()
-                        .orElse(Integer.MAX_VALUE);
-                  })
-              .orElse(args().size() + 1);
-      int min =
-          variadic().map(t -> args().size() - 1 + t.getMin()).orElse(requiredArguments().size());
-      return Util.IntRange.of(min, max);
-    }
 
     /**
      * Returns the validate Output Type for the given arguments.
@@ -617,16 +645,6 @@ public class SimpleExtension {
       // expected output
       // type of %s for %s.", outputType, returnType(), this.key()));
       //      }
-    }
-
-    /**
-     * Returns the key.
-     *
-     * @return the key
-     */
-    @Value.Lazy
-    public String key() {
-      return constructKey(name(), args());
     }
 
     /**
@@ -975,6 +993,116 @@ public class SimpleExtension {
     }
   }
 
+  /** Describes a table function provided by a simple extension. */
+  @JsonDeserialize(as = ImmutableSimpleExtension.TableFunction.class)
+  @JsonSerialize(as = ImmutableSimpleExtension.TableFunction.class)
+  @Value.Immutable
+  public abstract static class TableFunction {
+    /**
+     * Returns the name.
+     *
+     * @return the name
+     */
+    public abstract String name();
+
+    /**
+     * Returns the description.
+     *
+     * @return the description
+     */
+    @Nullable
+    public abstract String description();
+
+    /**
+     * Returns the metadata.
+     *
+     * @return the metadata
+     */
+    public abstract Optional<Map<String, Object>> metadata();
+
+    /**
+     * Returns the deprecated.
+     *
+     * @return the deprecated
+     */
+    public abstract Optional<DeprecationStatus> deprecated();
+
+    /**
+     * Returns the impls.
+     *
+     * @return the impls
+     */
+    public abstract List<TableFunctionVariant> impls();
+  }
+
+  /**
+   * Describes a table function variant provided by a simple extension.
+   *
+   * <p>Table functions always have declared-output nullability semantics and have no {@code return}
+   * type, so this is a {@link FunctionDeclaration} but not a {@link Function}.
+   */
+  @JsonDeserialize(as = ImmutableSimpleExtension.TableFunctionVariant.class)
+  @JsonSerialize(as = ImmutableSimpleExtension.TableFunctionVariant.class)
+  @Value.Immutable
+  public abstract static class TableFunctionVariant implements FunctionDeclaration {
+    @Override
+    @JacksonInject(FunctionContext.NAME)
+    public abstract String name();
+
+    @Override
+    @JacksonInject(URN_ATTRIBUTE_KEY)
+    public abstract String urn();
+
+    /**
+     * Returns the description.
+     *
+     * <p>An impl-level description takes precedence over the function-level description when
+     * present.
+     *
+     * @return the description
+     */
+    @JacksonInject(FunctionContext.DESCRIPTION)
+    @Value.Default
+    @Nullable
+    public String description() {
+      return "";
+    }
+
+    /**
+     * Returns the metadata.
+     *
+     * <p>Impl-level metadata takes precedence over the function-level metadata when present.
+     *
+     * @return the metadata
+     */
+    @JacksonInject(FunctionContext.METADATA)
+    public abstract Optional<Map<String, Object>> metadata();
+
+    /**
+     * Returns the deprecation status.
+     *
+     * <p>Impl-level deprecation status takes precedence over the function-level deprecation status
+     * when present.
+     *
+     * @return the deprecated
+     */
+    @JacksonInject(FunctionContext.DEPRECATION_STATUS)
+    public abstract Optional<DeprecationStatus> deprecated();
+
+    /**
+     * Returns the output schema expression, if the output schema can be derived from the argument
+     * types. A call must still carry a concrete schema either way.
+     *
+     * @return the schema expression, which must resolve to a non-nullable struct
+     */
+    public abstract Optional<TypeExpression> schema();
+
+    @Override
+    public String toString() {
+      return key();
+    }
+  }
+
   /** Describes an extension signatures provided by a simple extension. */
   @JsonDeserialize(as = ImmutableSimpleExtension.ExtensionSignatures.class)
   @JsonSerialize(as = ImmutableSimpleExtension.ExtensionSignatures.class)
@@ -1022,6 +1150,14 @@ public class SimpleExtension {
     public abstract List<WindowFunction> windows();
 
     /**
+     * Returns the table functions.
+     *
+     * @return the table functions
+     */
+    @JsonProperty("table_functions")
+    public abstract List<TableFunction> tableFunctions();
+
+    /**
      * Returns the metadata.
      *
      * @return the metadata
@@ -1038,7 +1174,8 @@ public class SimpleExtension {
       return (types() == null ? 0 : types().size())
           + (scalars() == null ? 0 : scalars().size())
           + (aggregates() == null ? 0 : aggregates().size())
-          + (windows() == null ? 0 : windows().size());
+          + (windows() == null ? 0 : windows().size())
+          + (tableFunctions() == null ? 0 : tableFunctions().size());
     }
   }
 
@@ -1057,6 +1194,7 @@ public class SimpleExtension {
               scalarFunctions().stream().map(Function::urn),
               aggregateFunctions().stream().map(Function::urn),
               windowFunctions().stream().map(Function::urn),
+              tableFunctions().stream().map(TableFunctionVariant::urn),
               types().stream().map(Type::urn))
           .flatMap(java.util.function.Function.identity())
           .collect(Collectors.toSet());
@@ -1084,6 +1222,14 @@ public class SimpleExtension {
     Map<FunctionAnchor, WindowFunctionVariant> windowFunctionsLookup() {
       return windowFunctions().stream()
           .collect(Collectors.toMap(Function::getAnchor, java.util.function.Function.identity()));
+    }
+
+    @Value.Lazy
+    Map<FunctionAnchor, TableFunctionVariant> tableFunctionsLookup() {
+      return tableFunctions().stream()
+          .collect(
+              Collectors.toMap(
+                  TableFunctionVariant::getAnchor, java.util.function.Function.identity()));
     }
 
     /**
@@ -1123,6 +1269,13 @@ public class SimpleExtension {
      * @return the window Functions
      */
     public abstract List<WindowFunctionVariant> windowFunctions();
+
+    /**
+     * Returns the table Functions.
+     *
+     * @return the table Functions
+     */
+    public abstract List<TableFunctionVariant> tableFunctions();
 
     /**
      * Creates a new builder.
@@ -1243,6 +1396,25 @@ public class SimpleExtension {
     }
 
     /**
+     * Returns the table Function for the given arguments.
+     *
+     * @param anchor the anchor
+     * @return the table Function
+     */
+    public TableFunctionVariant getTableFunction(FunctionAnchor anchor) {
+      TableFunctionVariant variant = tableFunctionsLookup().get(anchor);
+      if (variant != null) {
+        return variant;
+      }
+      checkUrn(anchor.urn());
+      throw new IllegalArgumentException(
+          String.format(
+              "Unexpected table function with key %s. The URN %s is loaded "
+                  + "but no table function with this key was found.",
+              anchor.key(), anchor.urn()));
+    }
+
+    /**
      * Creates the corresponding merge instance.
      *
      * @param extensionCollection the extension Collection
@@ -1261,6 +1433,8 @@ public class SimpleExtension {
           .addAllScalarFunctions(extensionCollection.scalarFunctions())
           .addAllWindowFunctions(windowFunctions())
           .addAllWindowFunctions(extensionCollection.windowFunctions())
+          .addAllTableFunctions(tableFunctions())
+          .addAllTableFunctions(extensionCollection.tableFunctions())
           .addAllTypes(types())
           .addAllTypes(extensionCollection.types())
           .extensionMetadata(mergedExtensionMetadata)
@@ -1396,6 +1570,11 @@ public class SimpleExtension {
         Stream.concat(windowFunctionVariants, windowAggFunctionVariants)
             .collect(Collectors.toList());
 
+    List<TableFunctionVariant> tableFunctionVariants =
+        extensionSignatures.tableFunctions().stream()
+            .flatMap(t -> t.impls().stream())
+            .collect(Collectors.toList());
+
     Map<String, Map<String, Object>> extMetadata = new HashMap<>();
     extensionSignatures.metadata().ifPresent(m -> extMetadata.put(urn, m));
 
@@ -1404,6 +1583,7 @@ public class SimpleExtension {
             .scalarFunctions(scalarFunctionVariants)
             .aggregateFunctions(aggregateFunctionVariants)
             .windowFunctions(allWindowFunctionVariants)
+            .tableFunctions(tableFunctionVariants)
             .addAllTypes(extensionSignatures.types())
             .extensionMetadata(extMetadata)
             .build();

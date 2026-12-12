@@ -122,7 +122,7 @@ abstract class FunctionConverter[F <: SimpleExtension.Function, T](functions: Se
             if (func.requiredArguments().size() != func.args().size()) {
               Seq(
                 func.key() -> func,
-                SimpleExtension.Function.constructKey(name, func.requiredArguments()) -> func)
+                SimpleExtension.constructFunctionSignature(name, func.requiredArguments()) -> func)
             } else {
               Seq(func.key() -> func)
             })
