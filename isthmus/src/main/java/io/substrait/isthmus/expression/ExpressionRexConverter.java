@@ -912,13 +912,14 @@ public class ExpressionRexConverter
 
   @Override
   public RexNode visitExpr(
-      SimpleExtension.Function fnDef, int argIdx, Expression e, Context context)
+      SimpleExtension.FunctionDeclaration fnDef, int argIdx, Expression e, Context context)
       throws RuntimeException {
     return e.accept(this, context);
   }
 
   @Override
-  public RexNode visitType(SimpleExtension.Function fnDef, int argIdx, Type t, Context context)
+  public RexNode visitType(
+      SimpleExtension.FunctionDeclaration fnDef, int argIdx, Type t, Context context)
       throws RuntimeException {
     throw new UnsupportedOperationException(
         String.format(
@@ -928,7 +929,7 @@ public class ExpressionRexConverter
 
   @Override
   public RexNode visitEnumArg(
-      SimpleExtension.Function fnDef, int argIdx, EnumArg e, Context context)
+      SimpleExtension.FunctionDeclaration fnDef, int argIdx, EnumArg e, Context context)
       throws RuntimeException {
 
     return EnumConverter.toRex(rexBuilder, fnDef, argIdx, e)

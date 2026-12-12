@@ -339,4 +339,14 @@ public interface RelVisitor<O, C extends VisitationContext, E extends Exception>
    * @throws E on visit failure
    */
   O visit(TopN topN, C context) throws E;
+
+  /**
+   * Visits a {@link TableFunction} relation.
+   *
+   * @param tableFunction the relation
+   * @param context visitation context
+   * @return visit result
+   * @throws E on visit failure
+   */
+  O visit(TableFunction tableFunction, C context) throws E;
 }

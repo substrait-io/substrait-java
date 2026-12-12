@@ -23,6 +23,7 @@ import io.substrait.relation.Project;
 import io.substrait.relation.RelVisitor;
 import io.substrait.relation.Set;
 import io.substrait.relation.Sort;
+import io.substrait.relation.TableFunction;
 import io.substrait.relation.VirtualTableScan;
 import io.substrait.relation.physical.BroadcastExchange;
 import io.substrait.relation.physical.HashJoin;
@@ -275,6 +276,12 @@ public class SqlKindFromRel
 
   @Override
   public SqlKind visit(TopN topN, EmptyVisitationContext context) throws RuntimeException {
+    return QUERY_KIND;
+  }
+
+  @Override
+  public SqlKind visit(TableFunction tableFunction, EmptyVisitationContext context)
+      throws RuntimeException {
     return QUERY_KIND;
   }
 }

@@ -561,6 +561,25 @@ public class RelCopyOnWriteVisitor<E extends Exception>
   }
 
   @Override
+  public Optional<Rel> visit(TableFunction tableFunction, EmptyVisitationContext context) throws E {
+    // A table function has no input row, so any field reference in its arguments is an outer
+    // reference and is resolved against an enclosing scope rather than a local one.
+    Optional<List<FunctionArg>> arguments =
+        inInputScope(
+            TypeCreator.REQUIRED.struct(),
+            () -> visitFunctionArguments(tableFunction.getArguments(), context));
+
+    if (allEmpty(arguments)) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        TableFunction.builder()
+            .from(tableFunction)
+            .arguments(arguments.orElse(tableFunction.getArguments()))
+            .build());
+  }
+
+  @Override
   public Optional<Rel> visit(Cross cross, EmptyVisitationContext context) throws E {
     Optional<Rel> left = cross.getLeft().accept(this, context);
     Optional<Rel> right = cross.getRight().accept(this, context);

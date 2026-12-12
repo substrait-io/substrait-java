@@ -189,4 +189,9 @@ public abstract class AbstractRelVisitor<O, C extends VisitationContext, E exten
   public O visit(TopN topN, C context) throws E {
     return visitFallback(topN, context);
   }
+
+  @Override
+  public O visit(TableFunction tableFunction, C context) throws E {
+    return visitFallback(tableFunction, context);
+  }
 }

@@ -11,9 +11,9 @@ import io.substrait.util.VisitationContext;
 
 /**
  * FunctionArg is a marker interface that represents an argument of a {@link
- * SimpleExtension.Function} invocation. Subtypes are {@link Expression}, {@link Type}, and {@link
- * EnumArg}. Methods processing/visiting FunctionArg instances should be passed the {@link
- * SimpleExtension.Function} and the <i>argument index</i>.
+ * SimpleExtension.FunctionDeclaration} invocation. Subtypes are {@link Expression}, {@link Type},
+ * and {@link EnumArg}. Methods processing/visiting FunctionArg instances should be passed the
+ * {@link SimpleExtension.FunctionDeclaration} and the <i>argument index</i>.
  */
 public interface FunctionArg {
 
@@ -31,7 +31,10 @@ public interface FunctionArg {
    * @throws E if the visit fails
    */
   <R, C extends VisitationContext, E extends Throwable> R accept(
-      SimpleExtension.Function fnDef, int argIdx, FuncArgVisitor<R, C, E> fnArgVisitor, C context)
+      SimpleExtension.FunctionDeclaration fnDef,
+      int argIdx,
+      FuncArgVisitor<R, C, E> fnArgVisitor,
+      C context)
       throws E;
 
   /**
@@ -52,7 +55,8 @@ public interface FunctionArg {
      * @return the result of the visit
      * @throws E if the visit fails
      */
-    R visitExpr(SimpleExtension.Function fnDef, int argIdx, Expression e, C context) throws E;
+    R visitExpr(SimpleExtension.FunctionDeclaration fnDef, int argIdx, Expression e, C context)
+        throws E;
 
     /**
      * Visits a {@link Type} argument.
@@ -64,7 +68,7 @@ public interface FunctionArg {
      * @return the result of the visit
      * @throws E if the visit fails
      */
-    R visitType(SimpleExtension.Function fnDef, int argIdx, Type t, C context) throws E;
+    R visitType(SimpleExtension.FunctionDeclaration fnDef, int argIdx, Type t, C context) throws E;
 
     /**
      * Visits an {@link EnumArg} argument.
@@ -76,7 +80,8 @@ public interface FunctionArg {
      * @return the result of the visit
      * @throws E if the visit fails
      */
-    R visitEnumArg(SimpleExtension.Function fnDef, int argIdx, EnumArg e, C context) throws E;
+    R visitEnumArg(SimpleExtension.FunctionDeclaration fnDef, int argIdx, EnumArg e, C context)
+        throws E;
   }
 
   /**
@@ -96,7 +101,10 @@ public interface FunctionArg {
 
       @Override
       public FunctionArgument visitExpr(
-          SimpleExtension.Function fnDef, int argIdx, Expression e, EmptyVisitationContext context)
+          SimpleExtension.FunctionDeclaration fnDef,
+          int argIdx,
+          Expression e,
+          EmptyVisitationContext context)
           throws RuntimeException {
         io.substrait.proto.Expression pE = e.accept(expressionVisitor, context);
         return FunctionArgument.newBuilder().setValue(pE).build();
@@ -104,7 +112,10 @@ public interface FunctionArg {
 
       @Override
       public FunctionArgument visitType(
-          SimpleExtension.Function fnDef, int argIdx, Type t, EmptyVisitationContext context)
+          SimpleExtension.FunctionDeclaration fnDef,
+          int argIdx,
+          Type t,
+          EmptyVisitationContext context)
           throws RuntimeException {
         io.substrait.proto.Type pTyp = t.accept(typeVisitor);
         return FunctionArgument.newBuilder().setType(pTyp).build();
@@ -112,7 +123,10 @@ public interface FunctionArg {
 
       @Override
       public FunctionArgument visitEnumArg(
-          SimpleExtension.Function fnDef, int argIdx, EnumArg ea, EmptyVisitationContext context)
+          SimpleExtension.FunctionDeclaration fnDef,
+          int argIdx,
+          EnumArg ea,
+          EmptyVisitationContext context)
           throws RuntimeException {
         FunctionArgument.Builder enumBldr = FunctionArgument.newBuilder();
 
@@ -153,7 +167,7 @@ public interface FunctionArg {
      * @return the converted function argument
      */
     public FunctionArg convert(
-        SimpleExtension.Function funcDef, int argIdx, FunctionArgument fArg) {
+        SimpleExtension.FunctionDeclaration funcDef, int argIdx, FunctionArgument fArg) {
       switch (fArg.getArgTypeCase()) {
         case TYPE:
           return protoTypeConverter.from(fArg.getType());

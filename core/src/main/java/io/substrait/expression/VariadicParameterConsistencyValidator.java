@@ -22,7 +22,8 @@ class VariadicParameterConsistencyValidator {
    * @param arguments the function arguments to validate
    * @throws IllegalArgumentException if validation fails
    */
-  public static void validate(SimpleExtension.Function func, List<FunctionArg> arguments) {
+  public static void validate(
+      SimpleExtension.FunctionDeclaration func, List<FunctionArg> arguments) {
     Optional<SimpleExtension.VariadicBehavior> variadic = func.variadic();
     if (!variadic.isPresent()) {
       return;

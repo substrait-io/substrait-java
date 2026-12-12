@@ -2,6 +2,7 @@ package io.substrait.relation;
 
 import io.substrait.expression.Expression;
 import io.substrait.expression.FieldReference;
+import io.substrait.expression.FunctionArg;
 import io.substrait.expression.MaskExpression;
 import io.substrait.expression.proto.DetachedSubtrees;
 import io.substrait.expression.proto.ProtoExpressionConverter;
@@ -10,6 +11,7 @@ import io.substrait.extension.AdvancedExtension;
 import io.substrait.extension.DefaultExtensionCatalog;
 import io.substrait.extension.ExtensionLookup;
 import io.substrait.extension.ProtoExtensionConverter;
+import io.substrait.extension.SimpleExtension;
 import io.substrait.extension.SimpleExtension.ExtensionCollection;
 import io.substrait.hint.Hint;
 import io.substrait.hint.Hint.ComputationType;
@@ -38,6 +40,7 @@ import io.substrait.proto.ProjectRel;
 import io.substrait.proto.ReadRel;
 import io.substrait.proto.SetRel;
 import io.substrait.proto.SortRel;
+import io.substrait.proto.TableFunctionRel;
 import io.substrait.proto.TopNRel;
 import io.substrait.proto.UpdateRel;
 import io.substrait.proto.WriteRel;
@@ -72,6 +75,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.jspecify.annotations.NonNull;
 
 /** Converts from {@link io.substrait.proto.Rel} to {@link io.substrait.relation.Rel} */
@@ -308,6 +312,8 @@ public class ProtoRelConverter {
         return newExchange(rel.getExchange());
       case TOP_N:
         return newTopN(rel.getTopN());
+      case TABLE_FUNCTION:
+        return newTableFunction(rel.getTableFunction());
       default:
         throw new UnsupportedOperationException("Unsupported RelTypeCase of " + relType);
     }
@@ -1058,6 +1064,44 @@ public class ProtoRelConverter {
     if (rel.hasCount()) {
       builder.count(converter.from(rel.getCount()));
     }
+
+    if (rel.hasAdvancedExtension()) {
+      builder.extension(protoExtensionConverter.fromProto(rel.getAdvancedExtension()));
+    }
+    return applyRelCommon(builder.build(), rel.getCommon());
+  }
+
+  /**
+   * Converts the corresponding protobuf message to its POJO representation.
+   *
+   * @param rel the protobuf value to convert
+   * @return the converted result
+   */
+  protected TableFunction newTableFunction(TableFunctionRel rel) {
+    io.substrait.proto.TableFunction function = rel.getFunction();
+    SimpleExtension.TableFunctionVariant declaration =
+        lookup.getTableFunction(function.getFunctionReference(), extensions);
+    // The relation has no input row, so a field reference in an argument can only be an outer one.
+    ProtoExpressionConverter converter =
+        new ProtoExpressionConverter(lookup, extensions, ProtoExpressionConverter.EMPTY_TYPE, this);
+    FunctionArg.ProtoFrom protoFrom = new FunctionArg.ProtoFrom(converter, protoTypeConverter);
+    ImmutableTableFunction.Builder builder =
+        TableFunction.builder()
+            .declaration(declaration)
+            .arguments(
+                IntStream.range(0, function.getArgumentsCount())
+                    .mapToObj(i -> protoFrom.convert(declaration, i, function.getArguments(i)))
+                    .collect(Collectors.toList()))
+            .options(
+                function.getOptionsList().stream()
+                    .map(ProtoExpressionConverter::fromFunctionOption)
+                    .collect(Collectors.toList()))
+            .schema(
+                (Type.Struct)
+                    protoTypeConverter.from(
+                        io.substrait.proto.Type.newBuilder()
+                            .setStruct(function.getSchema())
+                            .build()));
 
     if (rel.hasAdvancedExtension()) {
       builder.extension(protoExtensionConverter.fromProto(rel.getAdvancedExtension()));

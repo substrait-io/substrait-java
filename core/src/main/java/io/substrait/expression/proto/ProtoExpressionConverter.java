@@ -776,7 +776,7 @@ public class ProtoExpressionConverter {
   private static List<FunctionArg> fromFunctionArgumentList(
       int argumentsCount,
       FunctionArg.ProtoFrom argVisitor,
-      SimpleExtension.Function declaration,
+      SimpleExtension.FunctionDeclaration declaration,
       Function<Integer, FunctionArgument> argFunction) {
     return IntStream.range(0, argumentsCount)
         .mapToObj(i -> argVisitor.convert(declaration, i, argFunction.apply(i)))
