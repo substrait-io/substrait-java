@@ -1,6 +1,17 @@
 Release Notes
 ---
 
+## [0.109.0](https://github.com/substrait-io/substrait-java/compare/v0.108.1...v0.109.0) (2026-12-13)
+
+### ⚠ BREAKING CHANGES
+
+* **core:** subtract:ptstz_iyear has been removed from the core catalog. Use subtract:ptstz_iyear_str instead.
+* **core:** between:any_any_any now returns false rather than null when a non-null bound rules out a match.
+
+### Features
+
+* **core:** bump substrait to v0.110.0 ([#1478](https://github.com/substrait-io/substrait-java/issues/1478)) ([1dcadf3](https://github.com/substrait-io/substrait-java/commit/1dcadf3be9d425d4592edefbc21292aee0c954c2))
+
 ## [0.108.1](https://github.com/substrait-io/substrait-java/compare/v0.108.0...v0.108.1) (2026-11-22)
 
 ### Bug Fixes
