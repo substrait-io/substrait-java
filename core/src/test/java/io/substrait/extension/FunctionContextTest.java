@@ -2,9 +2,11 @@ package io.substrait.extension;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -90,6 +92,29 @@ class FunctionContextTest {
                     + field
                     + "', which is only allowed at the function level"),
         e.getMessage());
+  }
+
+  @Test
+  void singleObjectImplsAreRejected() {
+    String yaml =
+        "urn: "
+            + URN
+            + "\n"
+            + "scalar_functions:\n"
+            + "  - name: f\n"
+            + "    impls:\n"
+            + "      deprecated:\n"
+            + "        since: 1.0.0\n"
+            + "        metadata:\n"
+            + "          k: v\n"
+            + "      args:\n"
+            + "        - value: i64\n"
+            + "      return: i64\n";
+
+    IllegalStateException e =
+        assertThrows(IllegalStateException.class, () -> SimpleExtension.load(yaml));
+    assertInstanceOf(MismatchedInputException.class, e.getCause());
+    assertFalse(e.getMessage().contains("only allowed at the function level"), e.getMessage());
   }
 
   @Test

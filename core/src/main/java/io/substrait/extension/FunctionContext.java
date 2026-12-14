@@ -135,7 +135,8 @@ final class FunctionContext {
     private void rejectFunctionOnlyFieldsInImpls(JsonNode function, DeserializationContext ctxt)
         throws IOException {
       JsonNode impls = function.get("impls");
-      if (impls == null) {
+      // Malformed impls are left for the delegate deserializer to report.
+      if (impls == null || !impls.isArray()) {
         return;
       }
       for (JsonNode impl : impls) {
