@@ -61,6 +61,8 @@ jobs:
         if: ${{ failure() && steps.scan.conclusion == 'failure' }}
         run: |
           cat osv-scanner.md >> ${GITHUB_STEP_SUMMARY}
+  # Keep this job's id (java) and JDK/Gradle setup in sync with the equivalent job in main.yml
+  # for Gradle caching to work.
   java:
     name: Build and Test Java
     runs-on: ubuntu-latest
@@ -75,6 +77,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v6.4.1
       - name: Build with Gradle
         run: ./gradlew build --rerun-tasks
+  # Keep this job's id (integration) and JDK/Gradle setup in sync with the equivalent job in
+  # main.yml for Gradle caching to work.
   integration:
     name: Integration tests
     runs-on: ubuntu-latest
