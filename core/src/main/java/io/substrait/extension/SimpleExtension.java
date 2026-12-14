@@ -32,7 +32,6 @@ import java.util.OptionalInt;
 import java.util.Scanner;
 import java.util.Set;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -408,15 +407,6 @@ public class SimpleExtension {
 
   /** Describes a function provided by a simple extension. */
   public abstract static class Function {
-    private final Supplier<FunctionAnchor> anchorSupplier =
-        Util.memoize(() -> FunctionAnchor.of(urn(), key()));
-    private final Supplier<String> keySupplier = Util.memoize(() -> constructKey(name(), args()));
-    private final Supplier<List<Argument>> requiredArgsSupplier =
-        Util.memoize(
-            () -> {
-              return args().stream().filter(Argument::required).collect(Collectors.toList());
-            });
-
     /**
      * Returns the name.
      *
@@ -497,8 +487,9 @@ public class SimpleExtension {
      *
      * @return the required Arguments
      */
+    @Value.Lazy
     public List<Argument> requiredArguments() {
-      return requiredArgsSupplier.get();
+      return args().stream().filter(Argument::required).collect(Collectors.toList());
     }
 
     @Override
@@ -529,8 +520,9 @@ public class SimpleExtension {
      *
      * @return the anchor
      */
+    @Value.Lazy
     public FunctionAnchor getAnchor() {
-      return anchorSupplier.get();
+      return FunctionAnchor.of(urn(), key());
     }
 
     /**
@@ -634,8 +626,9 @@ public class SimpleExtension {
      *
      * @return the key
      */
+    @Value.Lazy
     public String key() {
-      return keySupplier.get();
+      return constructKey(name(), args());
     }
 
     /**
@@ -914,9 +907,6 @@ public class SimpleExtension {
   @JsonSerialize(as = ImmutableSimpleExtension.Type.class)
   @Value.Immutable
   public abstract static class Type {
-    private final Supplier<TypeAnchor> anchorSupplier =
-        Util.memoize(() -> TypeAnchor.of(urn(), name()));
-
     /**
      * Returns the name.
      *
@@ -981,8 +971,9 @@ public class SimpleExtension {
      *
      * @return the anchor
      */
+    @Value.Lazy
     public TypeAnchor getAnchor() {
-      return anchorSupplier.get();
+      return TypeAnchor.of(urn(), name());
     }
   }
 
@@ -1062,49 +1053,39 @@ public class SimpleExtension {
    */
   @Value.Immutable
   public abstract static class ExtensionCollection {
-    private final Supplier<Set<String>> urnSupplier =
-        Util.memoize(
-            () -> {
-              return Stream.concat(
-                      Stream.concat(
-                          scalarFunctions().stream().map(Function::urn),
-                          aggregateFunctions().stream().map(Function::urn)),
-                      windowFunctions().stream().map(Function::urn))
-                  .collect(Collectors.toSet());
-            });
+    @Value.Lazy
+    Set<String> functionUrns() {
+      return Stream.concat(
+              Stream.concat(
+                  scalarFunctions().stream().map(Function::urn),
+                  aggregateFunctions().stream().map(Function::urn)),
+              windowFunctions().stream().map(Function::urn))
+          .collect(Collectors.toSet());
+    }
 
-    private final Supplier<Map<TypeAnchor, Type>> typeLookup =
-        Util.memoize(
-            () ->
-                types().stream()
-                    .collect(
-                        Collectors.toMap(Type::getAnchor, java.util.function.Function.identity())));
-    private final Supplier<Map<FunctionAnchor, ScalarFunctionVariant>> scalarFunctionsLookup =
-        Util.memoize(
-            () -> {
-              return scalarFunctions().stream()
-                  .collect(
-                      Collectors.toMap(
-                          Function::getAnchor, java.util.function.Function.identity()));
-            });
+    @Value.Lazy
+    Map<TypeAnchor, Type> typeLookup() {
+      return types().stream()
+          .collect(Collectors.toMap(Type::getAnchor, java.util.function.Function.identity()));
+    }
 
-    private final Supplier<Map<FunctionAnchor, AggregateFunctionVariant>> aggregateFunctionsLookup =
-        Util.memoize(
-            () -> {
-              return aggregateFunctions().stream()
-                  .collect(
-                      Collectors.toMap(
-                          Function::getAnchor, java.util.function.Function.identity()));
-            });
+    @Value.Lazy
+    Map<FunctionAnchor, ScalarFunctionVariant> scalarFunctionsLookup() {
+      return scalarFunctions().stream()
+          .collect(Collectors.toMap(Function::getAnchor, java.util.function.Function.identity()));
+    }
 
-    private final Supplier<Map<FunctionAnchor, WindowFunctionVariant>> windowFunctionsLookup =
-        Util.memoize(
-            () -> {
-              return windowFunctions().stream()
-                  .collect(
-                      Collectors.toMap(
-                          Function::getAnchor, java.util.function.Function.identity()));
-            });
+    @Value.Lazy
+    Map<FunctionAnchor, AggregateFunctionVariant> aggregateFunctionsLookup() {
+      return aggregateFunctions().stream()
+          .collect(Collectors.toMap(Function::getAnchor, java.util.function.Function.identity()));
+    }
+
+    @Value.Lazy
+    Map<FunctionAnchor, WindowFunctionVariant> windowFunctionsLookup() {
+      return windowFunctions().stream()
+          .collect(Collectors.toMap(Function::getAnchor, java.util.function.Function.identity()));
+    }
 
     /**
      * Returns the extension Metadata.
@@ -1170,7 +1151,7 @@ public class SimpleExtension {
      * @return the type
      */
     public Type getType(TypeAnchor anchor) {
-      Type type = typeLookup.get().get(anchor);
+      Type type = typeLookup().get(anchor);
       if (type != null) {
         return type;
       }
@@ -1188,7 +1169,7 @@ public class SimpleExtension {
      * @return the scalar Function
      */
     public ScalarFunctionVariant getScalarFunction(FunctionAnchor anchor) {
-      ScalarFunctionVariant variant = scalarFunctionsLookup.get().get(anchor);
+      ScalarFunctionVariant variant = scalarFunctionsLookup().get(anchor);
       if (variant != null) {
         return variant;
       }
@@ -1208,11 +1189,11 @@ public class SimpleExtension {
      * @return the contains Urn
      */
     public boolean containsUrn(String urn) {
-      return urnSupplier.get().contains(urn) || types().stream().anyMatch(t -> t.urn().equals(urn));
+      return functionUrns().contains(urn) || types().stream().anyMatch(t -> t.urn().equals(urn));
     }
 
     private void checkUrn(String name) {
-      if (urnSupplier.get().contains(name)) {
+      if (functionUrns().contains(name)) {
         return;
       }
 
@@ -1230,7 +1211,7 @@ public class SimpleExtension {
      * @return the aggregate Function
      */
     public AggregateFunctionVariant getAggregateFunction(FunctionAnchor anchor) {
-      AggregateFunctionVariant variant = aggregateFunctionsLookup.get().get(anchor);
+      AggregateFunctionVariant variant = aggregateFunctionsLookup().get(anchor);
       if (variant != null) {
         return variant;
       }
@@ -1250,7 +1231,7 @@ public class SimpleExtension {
      * @return the window Function
      */
     public WindowFunctionVariant getWindowFunction(FunctionAnchor anchor) {
-      WindowFunctionVariant variant = windowFunctionsLookup.get().get(anchor);
+      WindowFunctionVariant variant = windowFunctionsLookup().get(anchor);
       if (variant != null) {
         return variant;
       }
