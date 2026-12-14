@@ -1,0 +1,45 @@
+name: Main Build
+
+# Runs the Java build and integration tests on every push to main. Besides reporting failures on
+# main, this saves Gradle caches for jobs in pr.yml to restore.
+#
+# By default, caches are only populated from main, hence this workflow.
+# See: https://github.com/gradle/actions/blob/main/docs/setup-gradle.md#using-the-cache-read-only
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# setup-gradle keys its caches by job id, so each job id below matches its counterpart in pr.yml
+# and the PR job restores the caches saved here. Keep the JDK and Gradle setup in sync with pr.yml.
+jobs:
+  java:
+    name: Build and Test Java
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6.4.1
+      - name: Build with Gradle
+        run: ./gradlew build
+  integration:
+    name: Integration tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6.4.1
+      - name: Run integration tests
+        run: ./gradlew integrationTest
