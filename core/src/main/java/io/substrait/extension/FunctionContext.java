@@ -15,6 +15,7 @@ import com.fasterxml.jackson.databind.module.SimpleModule;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -80,6 +81,9 @@ final class FunctionContext {
   private static final class FunctionDeserializer extends DelegatingDeserializer {
     private static final long serialVersionUID = 1L;
 
+    private static final List<String> FUNCTION_ONLY_FIELDS =
+        Arrays.asList("name", "urn", "metadata");
+
     FunctionDeserializer(JsonDeserializer<?> delegatee) {
       super(delegatee);
     }
@@ -94,6 +98,7 @@ final class FunctionContext {
       // As YAML does not guarantee field orderings, we need to read the whole function first to
       // ensure that attributes needed to populate the impls are set
       JsonNode node = ctxt.readTree(p);
+      rejectFunctionOnlyFieldsInImpls(node, ctxt);
       ctxt.setAttribute(NAME, text(node.get("name")));
       ctxt.setAttribute(DESCRIPTION, text(node.get("description")));
       ctxt.setAttribute(
@@ -120,6 +125,29 @@ final class FunctionContext {
         ctxt.setAttribute(DESCRIPTION, null);
         ctxt.setAttribute(METADATA, null);
         ctxt.setAttribute(DEPRECATION_STATUS, null);
+      }
+    }
+
+    /**
+     * Rejects impls that set fields the spec only defines above the impl level. Impls receive these
+     * values from the enclosing function and extension instead.
+     */
+    private void rejectFunctionOnlyFieldsInImpls(JsonNode function, DeserializationContext ctxt)
+        throws IOException {
+      JsonNode impls = function.get("impls");
+      if (impls == null) {
+        return;
+      }
+      for (JsonNode impl : impls) {
+        for (String field : FUNCTION_ONLY_FIELDS) {
+          if (impl.has(field)) {
+            ctxt.reportInputMismatch(
+                this,
+                "Impl of function '%s' sets '%s', which is only allowed at the function level",
+                text(function.get("name")),
+                field);
+          }
+        }
       }
     }
 

@@ -2,8 +2,12 @@ package io.substrait.extension;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Verifies that function impls inherit the function fields during deserialization. */
 class FunctionContextTest {
@@ -57,5 +61,83 @@ class FunctionContextTest {
     SimpleExtension.ScalarFunctionVariant fn = collection.scalarFunctions().get(0);
     assertFalse(fn.metadata().isPresent());
     assertFalse(fn.deprecated().isPresent());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"name: g", "urn: extension:test:other", "metadata: {k: v}"})
+  void implsSettingFunctionOnlyFieldsAreRejected(String implField) {
+    String yaml =
+        "urn: "
+            + URN
+            + "\n"
+            + "scalar_functions:\n"
+            + "  - name: f\n"
+            + "    impls:\n"
+            + "      - "
+            + implField
+            + "\n"
+            + "        args:\n"
+            + "          - value: i64\n"
+            + "        return: i64\n";
+
+    String field = implField.substring(0, implField.indexOf(':'));
+    IllegalStateException e =
+        assertThrows(IllegalStateException.class, () -> SimpleExtension.load(yaml));
+    assertTrue(
+        e.getMessage()
+            .contains(
+                "Impl of function 'f' sets '"
+                    + field
+                    + "', which is only allowed at the function level"),
+        e.getMessage());
+  }
+
+  @Test
+  void explicitNullImplFieldsInheritFunctionFields() {
+    SimpleExtension.ExtensionCollection collection =
+        SimpleExtension.load(
+            "urn: "
+                + URN
+                + "\n"
+                + "scalar_functions:\n"
+                + "  - name: f\n"
+                + "    description: function description\n"
+                + "    deprecated:\n"
+                + "      since: 1.0.0\n"
+                + "    impls:\n"
+                + "      - description: null\n"
+                + "        deprecated: null\n"
+                + "        args:\n"
+                + "          - value: i64\n"
+                + "        return: i64\n");
+
+    SimpleExtension.ScalarFunctionVariant fn = collection.scalarFunctions().get(0);
+    assertEquals("function description", fn.description());
+    assertEquals("1.0.0", fn.deprecated().get().since());
+  }
+
+  @Test
+  void nonNullImplFieldsOverrideFunctionFields() {
+    SimpleExtension.ExtensionCollection collection =
+        SimpleExtension.load(
+            "urn: "
+                + URN
+                + "\n"
+                + "scalar_functions:\n"
+                + "  - name: f\n"
+                + "    description: function description\n"
+                + "    deprecated:\n"
+                + "      since: 1.0.0\n"
+                + "    impls:\n"
+                + "      - description: impl description\n"
+                + "        deprecated:\n"
+                + "          since: 2.0.0\n"
+                + "        args:\n"
+                + "          - value: i64\n"
+                + "        return: i64\n");
+
+    SimpleExtension.ScalarFunctionVariant fn = collection.scalarFunctions().get(0);
+    assertEquals("impl description", fn.description());
+    assertEquals("2.0.0", fn.deprecated().get().since());
   }
 }

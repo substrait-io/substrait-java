@@ -3,8 +3,10 @@ package io.substrait.extension;
 import com.fasterxml.jackson.annotation.JacksonInject;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.annotation.Nulls;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
@@ -443,12 +445,12 @@ public class SimpleExtension {
     /**
      * Returns the description.
      *
-     * <p>An impl-level description takes precedence over the function-level description when
-     * present.
+     * <p>A non-null impl-level description takes precedence over the function-level description.
      *
      * @return the description
      */
     @JacksonInject(FunctionContext.DESCRIPTION)
+    @JsonSetter(nulls = Nulls.SKIP)
     @Value.Default
     @Nullable
     public String description() {
@@ -472,7 +474,8 @@ public class SimpleExtension {
     /**
      * Returns the metadata.
      *
-     * <p>Impl-level metadata takes precedence over the function-level metadata when present.
+     * <p>Metadata is only defined at the function level, so impls always carry the function-level
+     * metadata.
      *
      * @return the metadata
      */
@@ -482,12 +485,13 @@ public class SimpleExtension {
     /**
      * Returns the deprecation status.
      *
-     * <p>Impl-level deprecation status takes precedence over the function-level deprecation status
-     * when present.
+     * <p>A non-null impl-level deprecation status takes precedence over the function-level
+     * deprecation status.
      *
      * @return the deprecated
      */
     @JacksonInject(FunctionContext.DEPRECATION_STATUS)
+    @JsonSetter(nulls = Nulls.SKIP)
     public abstract Optional<DeprecationStatus> deprecated();
 
     /**
