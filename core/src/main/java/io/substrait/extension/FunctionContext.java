@@ -41,7 +41,8 @@ final class FunctionContext {
           Arrays.asList(
               ImmutableSimpleExtension.ScalarFunction.class,
               ImmutableSimpleExtension.AggregateFunction.class,
-              ImmutableSimpleExtension.WindowFunction.class));
+              ImmutableSimpleExtension.WindowFunction.class,
+              ImmutableSimpleExtension.TableFunction.class));
 
   private FunctionContext() {}
 
