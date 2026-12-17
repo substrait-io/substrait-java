@@ -32,6 +32,7 @@ import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.apache.calcite.adapter.java.JavaTypeFactory;
 import org.apache.calcite.prepare.Prepare;
@@ -853,6 +854,25 @@ class CalciteLiteralTest extends CalciteObjs {
     Expression roundtrip = rex.accept(rexExpressionConverter);
 
     assertEquals(struct, roundtrip);
+  }
+
+  @Test
+  void tUuid() {
+    UUID uuid = UUID.fromString("00112233-4455-6677-8899-aabbccddeeff");
+    bitest(ExpressionCreator.uuid(false, uuid), c(uuid, SqlTypeName.UUID));
+  }
+
+  @Test
+  void tUuidKeepsAllBits() {
+    UUID uuid = UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff");
+    bitest(ExpressionCreator.uuid(true, uuid), cN(uuid, SqlTypeName.UUID));
+  }
+
+  @Test
+  void tUuidNull() {
+    bitest(
+        ExpressionCreator.typedNull(TypeCreator.NULLABLE.UUID),
+        rex.makeNullLiteral(tN(SqlTypeName.UUID)));
   }
 
   @Test

@@ -266,6 +266,12 @@ public class ExpressionRexConverter
   }
 
   @Override
+  public RexNode visit(Expression.UUIDLiteral expr, Context context) throws RuntimeException {
+    return rexBuilder.makeLiteral(
+        expr.value(), typeConverter.toCalcite(typeFactory, expr.getType()), true);
+  }
+
+  @Override
   public RexNode visit(Expression.BinaryLiteral expr, Context context) throws RuntimeException {
     return rexBuilder.makeLiteral(
         new ByteString(expr.value().toByteArray()),

@@ -198,6 +198,8 @@ public class TypeConverter {
         return creator.BINARY;
       case BINARY:
         return creator.fixedBinary(type.getPrecision());
+      case UUID:
+        return creator.UUID;
       case MAP:
         {
           MapSqlType map = (MapSqlType) type;
@@ -389,6 +391,11 @@ public class TypeConverter {
     @Override
     public RelDataType visit(Type.VarChar expr) {
       return withLength(n(expr), SqlTypeName.VARCHAR, expr.length());
+    }
+
+    @Override
+    public RelDataType visit(Type.UUID expr) {
+      return t(n(expr), SqlTypeName.UUID);
     }
 
     @Override
