@@ -205,6 +205,30 @@ class CalciteTypeTest extends CalciteObjs {
 
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
+  void uuid(boolean nullable) {
+    testType(Type.withNullability(nullable).UUID, SqlTypeName.UUID, nullable);
+  }
+
+  @Test
+  void uuidInsideAStructAListAndAMap() {
+    RelDataType uuid = type.createSqlType(SqlTypeName.UUID);
+    RelDataType nullableUuid = type.createTypeWithNullability(uuid, true);
+    testType(
+        TypeCreator.REQUIRED.struct(
+            TypeCreator.REQUIRED.UUID,
+            TypeCreator.REQUIRED.list(TypeCreator.NULLABLE.UUID),
+            TypeCreator.REQUIRED.map(TypeCreator.REQUIRED.STRING, TypeCreator.REQUIRED.UUID)),
+        type.createStructType(
+            Arrays.asList(
+                uuid,
+                type.createArrayType(nullableUuid, -1),
+                type.createMapType(type.createSqlType(SqlTypeName.VARCHAR), uuid)),
+            Arrays.asList("id", "ids", "byName")),
+        Arrays.asList("id", "ids", "byName"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
   void fixedBinary(boolean nullable) {
     testType(Type.withNullability(nullable).fixedBinary(74), SqlTypeName.BINARY, nullable, 74);
   }

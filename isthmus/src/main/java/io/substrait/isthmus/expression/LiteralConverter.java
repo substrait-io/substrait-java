@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -258,6 +259,8 @@ public class LiteralConverter {
       case VARBINARY:
         return ExpressionCreator.binary(
             nullable, ByteString.copyFrom(literal.getValueAs(byte[].class)));
+      case UUID:
+        return ExpressionCreator.uuid(nullable, literal.getValueAs(UUID.class));
       case SYMBOL:
         {
           Object value = literal.getValue();
