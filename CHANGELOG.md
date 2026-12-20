@@ -1,6 +1,25 @@
 Release Notes
 ---
 
+## [0.110.0](https://github.com/substrait-io/substrait-java/compare/v0.109.0...v0.110.0) (2026-12-20)
+
+### ⚠ BREAKING CHANGES
+
+* **core:** The resolve(String) family of methods has been removed.
+* **core:** SimpleExtension.Function.name() and urn() no longer default to an empty string. Builders must set both.
+* **core:** SimpleExtension.URN_LOCATOR_KEY is renamed to SimpleExtension.URN_ATTRIBUTE_KEY.
+* **core:** In YAML extensions, the name, urn or metadata fields on impls are now rejected as they are only valid on functions, not impls.
+
+### Features
+
+* **core:** build extension function impls during deserialization ([#1480](https://github.com/substrait-io/substrait-java/issues/1480)) ([ae51815](https://github.com/substrait-io/substrait-java/commit/ae51815faded2302935cd837d4a218fa4096dc80))
+* **isthmus:** convert exchange relations to and from Calcite ([#1426](https://github.com/substrait-io/substrait-java/issues/1426)) ([f76361d](https://github.com/substrait-io/substrait-java/commit/f76361de67e47d595714301c279359f7d5e01daf))
+* **isthmus:** convert the uuid type and literal to and from Calcite ([#1488](https://github.com/substrait-io/substrait-java/issues/1488)) ([8eacab2](https://github.com/substrait-io/substrait-java/commit/8eacab2dcb4f2d24820448d3f38a7cc120d64424))
+
+### Bug Fixes
+
+* **core:** include type URNs when reporting failed extension lookups ([#1482](https://github.com/substrait-io/substrait-java/issues/1482)) ([93837b3](https://github.com/substrait-io/substrait-java/commit/93837b38f819c7d1bfdf7032dbce6e7c9bb3b98d))
+
 ## [0.109.0](https://github.com/substrait-io/substrait-java/compare/v0.108.1...v0.109.0) (2026-12-13)
 
 ### ⚠ BREAKING CHANGES
