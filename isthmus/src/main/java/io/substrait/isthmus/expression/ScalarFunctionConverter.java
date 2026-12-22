@@ -55,7 +55,8 @@ public class ScalarFunctionConverter
           new IntegerFunctionOptions(),
           new DecimalFunctionOptions(),
           new FloatingPointFunctionOptions(),
-          new UnaryArithmeticOptions());
+          new UnaryArithmeticOptions(),
+          new LogarithmicFunctionOptions());
 
   /**
    * Creates a converter with the given functions and type factory.
