@@ -26,6 +26,8 @@ import io.substrait.type.StringTypeVisitor;
 import io.substrait.type.Type;
 import io.substrait.util.DecimalUtil;
 import java.math.BigDecimal;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -240,20 +242,36 @@ public class ExpressionRexConverter
 
   @Override
   public RexNode visit(Expression.FixedCharLiteral expr, Context context) throws RuntimeException {
-    return rexBuilder.makeLiteral(
-        expr.value(), typeConverter.toCalcite(typeFactory, expr.getType()), true);
+    return makeCharacterLiteral(expr.value(), expr.getType());
   }
 
   @Override
   public RexNode visit(Expression.StrLiteral expr, Context context) throws RuntimeException {
-    return rexBuilder.makeLiteral(
-        expr.value(), typeConverter.toCalcite(typeFactory, expr.getType()), true);
+    return makeCharacterLiteral(expr.value(), expr.getType());
   }
 
   @Override
   public RexNode visit(Expression.VarCharLiteral expr, Context context) throws RuntimeException {
-    return rexBuilder.makeLiteral(
-        expr.value(), typeConverter.toCalcite(typeFactory, expr.getType()), true);
+    return makeCharacterLiteral(expr.value(), expr.getType());
+  }
+
+  /**
+   * Substrait strings are Unicode, but a Calcite character type carries the type factory's default
+   * character set, ISO-8859-1 unless configured otherwise, and Calcite rejects a literal value that
+   * its character set cannot encode. Such a value is made in UTF-8 instead, with the same type and
+   * collation, so that a literal the default character set can encode is unchanged.
+   */
+  private RexNode makeCharacterLiteral(String value, Type type) {
+    RelDataType calciteType = typeConverter.toCalcite(typeFactory, type);
+    Charset charset = calciteType.getCharset();
+    if (charset != null && !charset.newEncoder().canEncode(value)) {
+      calciteType =
+          typeFactory.createTypeWithCharsetAndCollation(
+              calciteType,
+              StandardCharsets.UTF_8,
+              Objects.requireNonNull(calciteType.getCollation()));
+    }
+    return rexBuilder.makeLiteral(value, calciteType, true);
   }
 
   @Override

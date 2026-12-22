@@ -674,6 +674,49 @@ class CalciteLiteralTest extends CalciteObjs {
     bitest(ExpressionCreator.varChar(false, "hello ", 10), c("hello ", SqlTypeName.VARCHAR, 10));
   }
 
+  /**
+   * Substrait strings are Unicode, while Calcite's default character set is ISO-8859-1. A literal
+   * that the default cannot encode converts in UTF-8 instead, and back to the same literal.
+   */
+  @Test
+  void tStrOutsideLatin1() {
+    assertRoundTripsInUtf8(ExpressionCreator.string(false, "😊a中"));
+  }
+
+  @Test
+  void tVarCharOutsideLatin1() {
+    assertRoundTripsInUtf8(ExpressionCreator.varChar(false, "😊a中", 10));
+  }
+
+  /** The width stays a count of characters. */
+  @Test
+  void tFixedCharOutsideLatin1() {
+    // Characters of the Basic Multilingual Plane only: FixedCharLiteral.getType() counts UTF-16
+    // code units, so an astral character would widen the type by one.
+    Expression.FixedCharLiteral literal = ExpressionCreator.fixedChar(false, "中文 ");
+
+    RexLiteral rex = assertRoundTripsInUtf8(literal);
+    assertEquals(3, rex.getType().getPrecision());
+  }
+
+  /** A literal the default character set can encode keeps it, even outside ASCII. */
+  @Test
+  void tStrInLatin1KeepsTheDefaultCharset() {
+    Expression.StrLiteral literal = ExpressionCreator.string(false, "café");
+
+    RexNode rex = literal.accept(expressionRexConverter, Context.newContext());
+    assertEquals(c("café", SqlTypeName.VARCHAR), rex);
+    assertEquals(type.getDefaultCharset(), rex.getType().getCharset());
+  }
+
+  private RexLiteral assertRoundTripsInUtf8(Expression.Literal literal) {
+    RexLiteral rex = (RexLiteral) literal.accept(expressionRexConverter, Context.newContext());
+
+    assertEquals(StandardCharsets.UTF_8, rex.getType().getCharset());
+    assertEquals(literal, rex.accept(rexExpressionConverter));
+    return rex;
+  }
+
   @Test
   void tDecimalLiteral() {
     List<BigDecimal> decimalList =
