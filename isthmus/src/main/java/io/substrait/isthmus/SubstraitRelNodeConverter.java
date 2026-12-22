@@ -89,6 +89,7 @@ import org.apache.calcite.rel.logical.LogicalTableModify;
 import org.apache.calcite.rel.logical.LogicalValues;
 import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rel.type.RelDataTypeFactory;
+import org.apache.calcite.rel.type.RelDataTypeField;
 import org.apache.calcite.rex.RexBuilder;
 import org.apache.calcite.rex.RexCall;
 import org.apache.calcite.rex.RexInputRef;
@@ -210,9 +211,55 @@ public class SubstraitRelNodeConverter
 
   @Override
   public RelNode visit(NamedScan namedScan, Context context) throws RuntimeException {
-    RelNode node = relBuilder.scan(namedScan.getNames()).build();
+    RelNode node = selectDeclaredColumns(relBuilder.scan(namedScan.getNames()).build(), namedScan);
     node = applyFilter(node, namedScan.getFilter(), context);
     return applyRelCommon(applyProjection(node, namedScan.getProjection()), namedScan);
+  }
+
+  /**
+   * Narrows a table scan to the columns a read declares, in the read's order.
+   *
+   * <p>A read's schema is what the read outputs, not necessarily the whole table: the catalog's
+   * table, or the one {@link SchemaCollector} builds from all reads of it, can have more columns.
+   * The read's filter, projection and emit, and every reference to its output, are positional
+   * against the declared schema, so the declared columns are selected from the table by name.
+   *
+   * <p>A read that declares the table's columns in the table's order needs nothing. A read whose
+   * names are not all the table's but that declares as many columns keeps the positional match it
+   * always had, for example against a catalog that spells its names in another case.
+   *
+   * @param scan the scan of the read's table
+   * @param namedScan the read
+   * @return the scan, narrowed to the read's declared columns
+   * @throws IllegalArgumentException if the read declares a column the table does not have
+   */
+  protected RelNode selectDeclaredColumns(RelNode scan, NamedScan namedScan) {
+    List<String> declared = NamedStructColumns.names(namedScan.getInitialSchema());
+    List<String> tableNames = scan.getRowType().getFieldNames();
+    if (declared.equals(tableNames)) {
+      return scan;
+    }
+    if (!tableNames.containsAll(declared)) {
+      if (declared.size() == tableNames.size()) {
+        return scan;
+      }
+      List<String> missing =
+          declared.stream().filter(name -> !tableNames.contains(name)).collect(Collectors.toList());
+      throw new IllegalArgumentException(
+          String.format(
+              "NamedScan for %s declares columns %s that the table does not have; its columns are %s",
+              namedScan.getNames(), missing, tableNames));
+    }
+    List<RelDataTypeField> fields = scan.getRowType().getFieldList();
+    List<RexNode> columns =
+        declared.stream()
+            .map(
+                name -> {
+                  int index = tableNames.indexOf(name);
+                  return (RexNode) new RexInputRef(index, fields.get(index).getType());
+                })
+            .collect(Collectors.toList());
+    return relBuilder.push(scan).project(columns, declared).build();
   }
 
   /**
