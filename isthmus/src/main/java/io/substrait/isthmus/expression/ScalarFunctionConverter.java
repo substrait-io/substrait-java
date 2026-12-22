@@ -91,6 +91,7 @@ public class ScalarFunctionConverter
             new SqrtFunctionMapper(functions, typeFactory),
             new ExtractDateFunctionMapper(functions),
             new PositionFunctionMapper(functions),
+            new ContainsFunctionMapper(),
             new StrptimeDateFunctionMapper(functions),
             new StrptimeTimeFunctionMapper(functions),
             new StrptimeTimestampFunctionMapper(functions));

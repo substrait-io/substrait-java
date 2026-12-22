@@ -15,32 +15,42 @@ import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 /** The spec v0.103.0 string options supported by the corresponding Calcite operators. */
 final class StringFunctionOptions implements ScalarFunctionOptionPolicy {
   private static final Map<String, Binding> BINDINGS =
-      Map.of(
-          "concat",
+      Map.ofEntries(
+          Map.entry(
+              "concat",
               new Binding(
                   "null_handling",
                   "ACCEPT_NULLS",
-                  Set.of(SqlStdOperatorTable.CONCAT, SqlLibraryOperators.CONCAT_FUNCTION)),
-          "like",
-              new Binding("case_sensitivity", "CASE_SENSITIVE", Set.of(SqlStdOperatorTable.LIKE)),
-          "replace",
+                  Set.of(SqlStdOperatorTable.CONCAT, SqlLibraryOperators.CONCAT_FUNCTION))),
+          Map.entry(
+              "like",
+              new Binding("case_sensitivity", "CASE_SENSITIVE", Set.of(SqlStdOperatorTable.LIKE))),
+          Map.entry(
+              "replace",
               new Binding(
-                  "case_sensitivity", "CASE_SENSITIVE", Set.of(SqlStdOperatorTable.REPLACE)),
-          "starts_with",
+                  "case_sensitivity", "CASE_SENSITIVE", Set.of(SqlStdOperatorTable.REPLACE))),
+          Map.entry(
+              "starts_with",
               new Binding(
-                  "case_sensitivity", "CASE_SENSITIVE", Set.of(SqlLibraryOperators.STARTS_WITH)),
-          "ends_with",
+                  "case_sensitivity", "CASE_SENSITIVE", Set.of(SqlLibraryOperators.STARTS_WITH))),
+          Map.entry(
+              "ends_with",
               new Binding(
-                  "case_sensitivity", "CASE_SENSITIVE", Set.of(SqlLibraryOperators.ENDS_WITH)),
-          "strpos",
+                  "case_sensitivity", "CASE_SENSITIVE", Set.of(SqlLibraryOperators.ENDS_WITH))),
+          Map.entry(
+              "contains",
+              new Binding("case_sensitivity", "CASE_SENSITIVE", Set.of(FunctionMappings.CONTAINS))),
+          Map.entry(
+              "strpos",
               new Binding(
-                  "case_sensitivity", "CASE_SENSITIVE", Set.of(SqlStdOperatorTable.POSITION)),
-          "substring",
+                  "case_sensitivity", "CASE_SENSITIVE", Set.of(SqlStdOperatorTable.POSITION))),
+          Map.entry(
+              "substring",
               new Binding(
-                  "negative_start", "LEFT_OF_BEGINNING", Set.of(SqlStdOperatorTable.SUBSTRING)),
-          "lower", new Binding("char_set", "UTF8", Set.of(SqlStdOperatorTable.LOWER)),
-          "upper", new Binding("char_set", "UTF8", Set.of(SqlStdOperatorTable.UPPER)),
-          "initcap", new Binding("char_set", null, Set.of(SqlStdOperatorTable.INITCAP)));
+                  "negative_start", "LEFT_OF_BEGINNING", Set.of(SqlStdOperatorTable.SUBSTRING))),
+          Map.entry("lower", new Binding("char_set", "UTF8", Set.of(SqlStdOperatorTable.LOWER))),
+          Map.entry("upper", new Binding("char_set", "UTF8", Set.of(SqlStdOperatorTable.UPPER))),
+          Map.entry("initcap", new Binding("char_set", null, Set.of(SqlStdOperatorTable.INITCAP))));
 
   @Override
   public List<FunctionOption> forCall(RexCall call, ScalarFunctionVariant function) {
