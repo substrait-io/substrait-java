@@ -8,12 +8,26 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import org.apache.calcite.rex.RexCall;
+import org.apache.calcite.sql.SqlBasicFunction;
+import org.apache.calcite.sql.SqlFunction;
+import org.apache.calcite.sql.SqlFunctionCategory;
 import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
+import org.apache.calcite.sql.type.OperandTypes;
+import org.apache.calcite.sql.type.ReturnTypes;
 import org.apache.calcite.sql.type.SqlTypeName;
 
 /** Unary arithmetic option policies. */
 final class UnaryArithmeticOptions implements ScalarFunctionOptionPolicy {
+  /**
+   * Selected for integer {@code abs} with {@code overflow} {@code ERROR}. Calcite has no checked
+   * {@code ABS}, so {@link CheckedAbsFunctionMapper} converts the call to an executable expression
+   * that raises when the result does not fit the argument's type.
+   */
+  static final SqlFunction CHECKED_ABS =
+      SqlBasicFunction.create(
+          "CHECKED_ABS", ReturnTypes.ARG0, OperandTypes.EXACT_NUMERIC, SqlFunctionCategory.NUMERIC);
+
   private static final Set<String> NAMES =
       Set.of(
           "negate",
@@ -121,7 +135,7 @@ final class UnaryArithmeticOptions implements ScalarFunctionOptionPolicy {
       String optionName = option.getName().toLowerCase(Locale.ROOT);
       List<String> supported;
       if (optionName.equals("overflow") && integer(expression.declaration())) {
-        supported = negate ? List.of("SILENT", "ERROR") : List.of("SILENT");
+        supported = List.of("SILENT", "ERROR");
       } else if (optionName.equals("on_domain_error")
           && (name.equals("acos") || name.equals("asin"))
           && expression.declaration().key().endsWith(":fp64")) {
@@ -150,11 +164,15 @@ final class UnaryArithmeticOptions implements ScalarFunctionOptionPolicy {
         overflow = value;
       }
     }
-    if (!negate || overflow == null) {
+    if (overflow == null) {
       return selected;
     }
-    return overflow.equals("ERROR")
-        ? SqlStdOperatorTable.CHECKED_UNARY_MINUS
-        : SqlStdOperatorTable.UNARY_MINUS;
+    if (negate) {
+      return overflow.equals("ERROR")
+          ? SqlStdOperatorTable.CHECKED_UNARY_MINUS
+          : SqlStdOperatorTable.UNARY_MINUS;
+    }
+    // Integer abs: Calcite's ABS wraps silently at the minimum value.
+    return overflow.equals("ERROR") ? CHECKED_ABS : selected;
   }
 }

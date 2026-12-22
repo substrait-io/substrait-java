@@ -1,11 +1,13 @@
 package io.substrait.isthmus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.substrait.expression.Expression;
 import io.substrait.expression.ExpressionCreator;
+import io.substrait.expression.FieldReference;
 import io.substrait.expression.FunctionOption;
 import io.substrait.extension.DefaultExtensionCatalog;
 import io.substrait.isthmus.SubstraitRelNodeConverter.Context;
@@ -31,6 +33,8 @@ import org.apache.calcite.rel.logical.LogicalProject;
 import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rel.type.RelDataTypeFactory;
 import org.apache.calcite.rex.RexCall;
+import org.apache.calcite.rex.RexInputRef;
+import org.apache.calcite.rex.RexLiteral;
 import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.schema.ScannableTable;
 import org.apache.calcite.schema.impl.AbstractTable;
@@ -39,6 +43,7 @@ import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.tools.RelBuilder;
 import org.apache.calcite.tools.RelRunners;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 class UnaryArithmeticOptionsTest extends PlanTestBase {
   private final ExpressionRexConverter toRex =
@@ -163,6 +168,10 @@ class UnaryArithmeticOptionsTest extends PlanTestBase {
   }
 
   private Expression.ScalarFunctionInvocation export(RexNode rex) {
+    return (Expression.ScalarFunctionInvocation) exportExpression(rex);
+  }
+
+  private Expression exportExpression(RexNode rex) {
     ScalarFunctionConverter scalar =
         new ScalarFunctionConverter(extensions.scalarFunctions(), typeFactory);
     RexExpressionConverter converter =
@@ -173,11 +182,15 @@ class UnaryArithmeticOptionsTest extends PlanTestBase {
                 .toList(),
             new WindowFunctionConverter(extensions.windowFunctions(), typeFactory),
             TypeConverter.DEFAULT);
-    return (Expression.ScalarFunctionInvocation) rex.accept(converter);
+    return rex.accept(converter);
   }
 
   private void assertOverflow(RexNode rex, Number value) {
-    Exception failure = assertThrows(Exception.class, () -> execute(rex, value));
+    assertOverflow(() -> execute(rex, value));
+  }
+
+  private static void assertOverflow(Executable evaluation) {
+    Exception failure = assertThrows(Exception.class, evaluation);
     Throwable root = failure;
     while (root.getCause() != null) {
       root = root.getCause();
@@ -237,23 +250,151 @@ class UnaryArithmeticOptionsTest extends PlanTestBase {
   }
 
   @Test
-  void absOnlySupportsSilentOverflow() throws Exception {
+  void absSupportsSilentButNotSaturatingOverflow() throws Exception {
     for (String tag : List.of("i8", "i16", "i32", "i64")) {
       int width = Integer.parseInt(tag.substring(1));
       long min = width == 64 ? Long.MIN_VALUE : -(1L << (width - 1));
-      for (String unsupported : List.of("ERROR", "SATURATE")) {
-        assertThrows(
-            UnsupportedOperationException.class,
-            () ->
-                invocation("abs", tag, List.of(option("overflow", unsupported)))
-                    .accept(toRex, Context.newContext()));
+      assertThrows(
+          UnsupportedOperationException.class,
+          () ->
+              invocation("abs", tag, List.of(option("overflow", "SATURATE")))
+                  .accept(toRex, Context.newContext()));
+      for (List<String> preferences :
+          List.of(List.of("SILENT"), List.of("SILENT", "ERROR"), List.of("SATURATE", "SILENT"))) {
         RexNode rex =
-            invocation("abs", tag, List.of(option("overflow", unsupported, "SILENT")))
+            invocation(
+                    "abs",
+                    tag,
+                    List.of(FunctionOption.builder().name("overflow").values(preferences).build()))
                 .accept(toRex, Context.newContext());
+        assertEquals(SqlStdOperatorTable.ABS, ((RexCall) rex).getOperator());
         assertEquals((double) min, execute(rex, min));
         assertEquals(2.0, execute(rex, -2));
         assertEquals(List.of(option("overflow", "SILENT")), export(rex).options());
       }
+    }
+  }
+
+  @Test
+  void absWithErrorOverflowRaisesOnlyWhenTheResultDoesNotFit() throws Exception {
+    for (String tag : List.of("i8", "i16", "i32", "i64")) {
+      int width = Integer.parseInt(tag.substring(1));
+      long min = width == 64 ? Long.MIN_VALUE : -(1L << (width - 1));
+      for (List<String> preferences :
+          List.of(List.of("ERROR"), List.of("ERROR", "SILENT"), List.of("SATURATE", "ERROR"))) {
+        Type type = nullableType(tag);
+        Expression.ScalarFunctionInvocation abs =
+            sb.scalarFn(
+                DefaultExtensionCatalog.FUNCTIONS_ARITHMETIC,
+                "abs:" + tag,
+                type,
+                List.of(FieldReference.newRootStructReference(0, type)),
+                List.of(FunctionOption.builder().name("overflow").values(preferences).build()));
+        RexNode rex = abs.accept(toRex, Context.newContext());
+        assertCheckedAbs(rex, tag);
+        assertEquals(TypeConverter.DEFAULT.toCalcite(typeFactory, type), rex.getType());
+        assertOverflow(() -> evaluate(rex, tag, min));
+        assertEquals(5L, evaluate(rex, tag, -5L));
+        assertEquals(5L, evaluate(rex, tag, 5L));
+        assertEquals(-(min + 1), evaluate(rex, tag, min + 1));
+        assertNull(evaluate(rex, tag, null));
+
+        // Calcite has no checked ABS, so the expansion exports as an equivalent if-then whose
+        // negation keeps overflow ERROR, and converts back to the same checked expression.
+        Expression.IfThen exported = (Expression.IfThen) exportExpression(rex);
+        Expression.IfClause clause = exported.ifClauses().get(0);
+        assertEquals(1, exported.ifClauses().size());
+        assertEquals(
+            "lt", ((Expression.ScalarFunctionInvocation) clause.condition()).declaration().name());
+        Expression.ScalarFunctionInvocation negation =
+            (Expression.ScalarFunctionInvocation) clause.then();
+        assertEquals("negate:" + tag, negation.declaration().key());
+        assertEquals(List.of(option("overflow", "ERROR")), negation.options());
+        assertEquals(FieldReference.newRootStructReference(0, type), exported.elseClause());
+        RexNode reimported = exported.accept(toRex, Context.newContext());
+        assertCheckedAbs(reimported, tag);
+        assertOverflow(() -> evaluate(reimported, tag, min));
+        assertEquals(5L, evaluate(reimported, tag, -5L));
+      }
+    }
+  }
+
+  private Type nullableType(String tag) {
+    switch (tag) {
+      case "i8":
+        return N.I8;
+      case "i16":
+        return N.I16;
+      case "i32":
+        return N.I32;
+      default:
+        return N.I64;
+    }
+  }
+
+  private static void assertCheckedAbs(RexNode rex, String tag) {
+    RexCall call = (RexCall) rex;
+    assertEquals(SqlStdOperatorTable.CASE, call.getOperator(), tag);
+    assertEquals(3, call.getOperands().size(), tag);
+    RexNode input = call.getOperands().get(2);
+    assertTrue(input instanceof RexInputRef, tag);
+    RexCall negative = (RexCall) call.getOperands().get(0);
+    assertEquals(SqlStdOperatorTable.LESS_THAN, negative.getOperator(), tag);
+    assertEquals(input, negative.getOperands().get(0), tag);
+    RexLiteral zero = (RexLiteral) negative.getOperands().get(1);
+    assertEquals(0L, zero.getValueAs(Long.class), tag);
+    assertEquals(input.getType().getSqlTypeName(), zero.getType().getSqlTypeName(), tag);
+    RexCall negation = (RexCall) call.getOperands().get(1);
+    assertEquals(SqlStdOperatorTable.CHECKED_UNARY_MINUS, negation.getOperator(), tag);
+    assertEquals(List.of(input), negation.getOperands(), tag);
+  }
+
+  /** Evaluates {@code rex} over one row whose only column holds {@code value}. */
+  private Long evaluate(RexNode rex, String tag, Long value) throws Exception {
+    RelDataType inputType = TypeConverter.DEFAULT.toCalcite(typeFactory, nullableType(tag));
+    Object input;
+    if (value == null) {
+      input = null;
+    } else if (tag.equals("i8")) {
+      input = value.byteValue();
+    } else if (tag.equals("i16")) {
+      input = value.shortValue();
+    } else if (tag.equals("i32")) {
+      input = value.intValue();
+    } else {
+      input = value;
+    }
+    CalciteSchema schema = CalciteSchema.createRootSchema(false);
+    schema.add("inputs", new ValueTable(inputType, input));
+    RelNode scan = converterProvider.getRelBuilder(schema).scan("inputs").build();
+    RelNode project = LogicalProject.create(scan, List.of(), List.of(rex), List.of("result"));
+    try (PreparedStatement statement = RelRunners.run(project);
+        ResultSet result = statement.executeQuery()) {
+      if (!result.next()) {
+        throw new IllegalStateException("No result row");
+      }
+      long abs = result.getLong(1);
+      return result.wasNull() ? null : abs;
+    }
+  }
+
+  private static class ValueTable extends AbstractTable implements ScannableTable {
+    private final RelDataType type;
+    private final Object value;
+
+    private ValueTable(RelDataType type, Object value) {
+      this.type = type;
+      this.value = value;
+    }
+
+    @Override
+    public RelDataType getRowType(RelDataTypeFactory factory) {
+      return factory.builder().add("a", type).build();
+    }
+
+    @Override
+    public Enumerable<Object[]> scan(DataContext context) {
+      return Linq4j.asEnumerable(new Object[][] {{value}});
     }
   }
 
