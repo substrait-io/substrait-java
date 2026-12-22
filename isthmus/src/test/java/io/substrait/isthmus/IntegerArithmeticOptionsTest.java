@@ -476,4 +476,34 @@ class IntegerArithmeticOptionsTest extends PlanTestBase {
       assertEquals(List.of(option("overflow", "SILENT")), function.options(), conformance.name());
     }
   }
+
+  @Test
+  void powerRejectsOverflowBecauseCalciteNarrowsADoubleResult() {
+    for (String preference : List.of("SILENT", "SATURATE", "ERROR")) {
+      assertThrows(
+          UnsupportedOperationException.class,
+          () ->
+              invocation("power", 64, 2, 63, List.of(option("overflow", preference)))
+                  .accept(toRex, Context.newContext()),
+          preference);
+    }
+    // Without an option, the overflow behavior follows the result's nullability.
+    for (boolean nullable : List.of(false, true)) {
+      RexCall call =
+          (RexCall)
+              Expression.ScalarFunctionInvocation.builder()
+                  .from(invocation("power", 64, 2, 63, List.of()))
+                  .outputType(Type.withNullability(nullable).I64)
+                  .build()
+                  .accept(toRex, Context.newContext());
+      assertEquals(SqlStdOperatorTable.POWER, call.getOperator());
+      String result = execute(call);
+      if (nullable) {
+        assertEquals("VALUE=" + Long.MAX_VALUE, result);
+      } else {
+        assertTrue(result.startsWith("ERROR=ArithmeticException"), result);
+      }
+      assertEquals(List.of(), export(call).options());
+    }
+  }
 }
