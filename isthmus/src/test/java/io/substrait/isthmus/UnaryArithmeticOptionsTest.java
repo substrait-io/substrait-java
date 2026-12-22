@@ -35,6 +35,7 @@ import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.schema.ScannableTable;
 import org.apache.calcite.schema.impl.AbstractTable;
 import org.apache.calcite.sql.SqlOperator;
+import org.apache.calcite.sql.fun.SqlLibraryOperators;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.tools.RelBuilder;
 import org.apache.calcite.tools.RelRunners;
@@ -277,6 +278,35 @@ class UnaryArithmeticOptionsTest extends PlanTestBase {
   }
 
   @Test
+  void acoshHonorsErrorDomainPreference() throws Exception {
+    for (String tag : List.of("fp32", "fp64")) {
+      for (List<String> preferences : List.of(List.of("ERROR"), List.of("NAN", "ERROR"))) {
+        RexNode rex =
+            invocation(
+                    "acosh",
+                    tag,
+                    List.of(
+                        FunctionOption.builder()
+                            .name("on_domain_error")
+                            .values(preferences)
+                            .build()))
+                .accept(toRex, Context.newContext());
+        assertEquals(SqlLibraryOperators.ACOSH, ((RexCall) rex).getOperator(), tag);
+        Exception failure = assertThrows(Exception.class, () -> execute(rex, 0.5), tag);
+        Throwable root = failure;
+        while (root.getCause() != null) {
+          root = root.getCause();
+        }
+        assertTrue(root instanceof IllegalArgumentException, root.toString());
+        assertEquals(0.0, execute(rex, 1));
+        Expression.ScalarFunctionInvocation exported = export(rex);
+        assertEquals("acosh:" + tag, exported.declaration().key());
+        assertEquals(List.of(option("on_domain_error", "ERROR")), exported.options());
+      }
+    }
+  }
+
+  @Test
   void unprovenRoundingPreferencesAreRejectedForTheWholeUnaryFamily() {
     for (String name :
         List.of(
@@ -314,7 +344,7 @@ class UnaryArithmeticOptionsTest extends PlanTestBase {
                     .accept(toRex, Context.newContext()));
       }
     }
-    for (String name : List.of("sqrt", "acosh", "atanh")) {
+    for (String name : List.of("sqrt", "atanh")) {
       for (String domain : List.of("NAN", "ERROR")) {
         assertThrows(
             UnsupportedOperationException.class,
@@ -322,6 +352,13 @@ class UnaryArithmeticOptionsTest extends PlanTestBase {
                 invocation(name, "fp64", List.of(option("on_domain_error", domain)))
                     .accept(toRex, Context.newContext()));
       }
+    }
+    for (String tag : List.of("fp32", "fp64")) {
+      assertThrows(
+          UnsupportedOperationException.class,
+          () ->
+              invocation("acosh", tag, List.of(option("on_domain_error", "NAN")))
+                  .accept(toRex, Context.newContext()));
     }
     for (String tag : List.of("i32", "i64")) {
       for (String overflow : List.of("SILENT", "SATURATE", "ERROR")) {
@@ -388,9 +425,9 @@ class UnaryArithmeticOptionsTest extends PlanTestBase {
   @Test
   void sqlExportOnlyNamesVerifiedNativePolicies() throws Exception {
     String creates =
-        "CREATE TABLE numbers (i8 TINYINT, i16 SMALLINT, i32 INT, i64 BIGINT, f DOUBLE)";
+        "CREATE TABLE numbers (i8 TINYINT, i16 SMALLINT, i32 INT, i64 BIGINT, f DOUBLE, r REAL)";
     String query =
-        "SELECT -i8, -i16, -i32, -i64, abs(i8), abs(i16), abs(i32), abs(i64), asin(f), acos(f), sqrt(f), sin(f), exp(f) FROM numbers";
+        "SELECT -i8, -i16, -i32, -i64, abs(i8), abs(i16), abs(i32), abs(i64), asin(f), acos(f), acosh(f), acosh(r), sqrt(f), sin(f), exp(f) FROM numbers";
     assertFullRoundTrip(query, creates);
     Project project =
         (Project)
@@ -408,6 +445,8 @@ class UnaryArithmeticOptionsTest extends PlanTestBase {
         assertEquals(List.of(option("overflow", "SILENT")), function.options());
       } else if (name.equals("asin") || name.equals("acos")) {
         assertEquals(List.of(option("on_domain_error", "NAN")), function.options());
+      } else if (name.equals("acosh")) {
+        assertEquals(List.of(option("on_domain_error", "ERROR")), function.options());
       } else {
         assertTrue(function.options().isEmpty(), name);
       }
