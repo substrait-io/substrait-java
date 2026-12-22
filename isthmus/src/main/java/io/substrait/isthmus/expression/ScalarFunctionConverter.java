@@ -55,7 +55,8 @@ public class ScalarFunctionConverter
           new IntegerFunctionOptions(),
           new DecimalFunctionOptions(),
           new FloatingPointFunctionOptions(),
-          new UnaryArithmeticOptions());
+          new UnaryArithmeticOptions(),
+          new ListFunctionOptions());
 
   /**
    * Creates a converter with the given functions and type factory.
@@ -91,6 +92,7 @@ public class ScalarFunctionConverter
             new SqrtFunctionMapper(functions, typeFactory),
             new ExtractDateFunctionMapper(functions),
             new PositionFunctionMapper(functions),
+            new ListSortFunctionMapper(functions),
             new StrptimeDateFunctionMapper(functions),
             new StrptimeTimeFunctionMapper(functions),
             new StrptimeTimestampFunctionMapper(functions));

@@ -193,7 +193,8 @@ public class FunctionMappings {
               s(TRANSFORM, "transform"),
               s(FILTER, "filter"),
               s(ANY_MATCH, "any_match"),
-              s(ALL_MATCH, "all_match"))
+              s(ALL_MATCH, "all_match"),
+              s(SqlLibraryOperators.SORT_ARRAY, "sort"))
           .build();
 
   /** Aggregate operator signatures mapped to Substrait function names. */
