@@ -54,6 +54,7 @@ public class ScalarFunctionConverter
           new StringFunctionOptions(),
           new IntegerFunctionOptions(),
           new DecimalFunctionOptions(),
+          new PowerFunctionOptions(),
           new FloatingPointFunctionOptions(),
           new UnaryArithmeticOptions());
 

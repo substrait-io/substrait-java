@@ -51,6 +51,10 @@ class DecimalArithmeticOptionsTest extends PlanTestBase {
           TypeConverter.DEFAULT);
 
   private BigDecimal execute(RexNode call) throws Exception {
+    return (BigDecimal) result(call);
+  }
+
+  private Object result(RexNode call) throws Exception {
     RexCall original = (RexCall) call;
     CalciteSchema schema = CalciteSchema.createRootSchema(false);
     schema.add("inputs", new RuntimeInputs(original));
@@ -71,7 +75,7 @@ class DecimalArithmeticOptionsTest extends PlanTestBase {
       if (!result.next()) {
         throw new IllegalStateException("No result row");
       }
-      return result.getBigDecimal(1);
+      return result.getObject(1);
     }
   }
 
@@ -111,6 +115,18 @@ class DecimalArithmeticOptionsTest extends PlanTestBase {
         List.of(
             ExpressionCreator.decimal(false, new BigDecimal(a), 38, 0),
             ExpressionCreator.decimal(false, new BigDecimal(b), 38, 0)),
+        options);
+  }
+
+  private Expression.ScalarFunctionInvocation power(
+      String a, String b, List<FunctionOption> options) {
+    return sb.scalarFn(
+        DefaultExtensionCatalog.FUNCTIONS_ARITHMETIC_DECIMAL,
+        "power:dec_dec",
+        R.FP64,
+        List.of(
+            ExpressionCreator.decimal(false, new BigDecimal(a), 38, 0),
+            ExpressionCreator.decimal(false, new BigDecimal(b), 38, 1)),
         options);
   }
 
@@ -304,5 +320,71 @@ class DecimalArithmeticOptionsTest extends PlanTestBase {
                     .accept(toRex, Context.newContext()))
             .options()
             .contains(option("overflow", "SILENT")));
+  }
+
+  @Test
+  void powerHonorsNanComplexNumberResultsInBothDirections() throws Exception {
+    List<FunctionOption> honored =
+        List.of(option("overflow", "SILENT"), option("complex_number_result", "NAN"));
+    RexCall rex =
+        (RexCall)
+            power("-1", "0.5", List.of(option("complex_number_result", "NAN")))
+                .accept(toRex, Context.newContext());
+    assertEquals(SqlStdOperatorTable.POWER, rex.getOperator());
+    assertTrue(Double.isNaN((Double) result(rex)));
+    // An exponent of 0.5 is exported as sqrt, so export another complex result.
+    RexNode complex =
+        power("-1", "1.5", List.of(option("complex_number_result", "ERROR", "nan")))
+            .accept(toRex, Context.newContext());
+    assertTrue(Double.isNaN((Double) result(complex)));
+    Expression.ScalarFunctionInvocation exported = export(complex);
+    assertEquals("power:dec_dec", exported.declaration().key());
+    assertEquals(honored, exported.options());
+    assertTrue(Double.isNaN((Double) result(exported.accept(toRex, Context.newContext()))));
+    RexNode overflow =
+        power("9".repeat(38), "10", List.of(option("OVERFLOW", "SATURATE", "silent")))
+            .accept(toRex, Context.newContext());
+    assertEquals(Double.POSITIVE_INFINITY, result(overflow));
+    assertEquals(honored, export(overflow).options());
+  }
+
+  @Test
+  void powerRejectsComplexNumberErrorsAndCheckedOverflow() {
+    for (FunctionOption unsupported :
+        List.of(
+            option("complex_number_result", "ERROR"),
+            option("overflow", "ERROR"),
+            option("overflow", "SATURATE"),
+            option("overflow"),
+            option("unknown", "NAN"))) {
+      assertThrows(
+          UnsupportedOperationException.class,
+          () -> power("-1", "0.5", List.of(unsupported)).accept(toRex, Context.newContext()),
+          unsupported.toString());
+    }
+    RexCall optionless =
+        (RexCall) power("-1", "0.5", List.of()).accept(toRex, Context.newContext());
+    assertEquals(SqlStdOperatorTable.POWER, optionless.getOperator());
+  }
+
+  @Test
+  void sqlPowerExportsItsNanAndUncheckedBehavior() throws Exception {
+    String query = "SELECT power(a, b) FROM numbers";
+    String creates = "CREATE TABLE numbers (a DECIMAL(10,2), b DECIMAL(10,2))";
+    Project project =
+        (Project)
+            new SqlToSubstrait()
+                .convert(
+                    query, SubstraitCreateStatementParser.processCreateStatementsToCatalog(creates))
+                .getRoots()
+                .get(0)
+                .getInput();
+    Expression.ScalarFunctionInvocation function =
+        (Expression.ScalarFunctionInvocation) project.getExpressions().get(0);
+    assertEquals("power:dec_dec", function.declaration().key());
+    assertEquals(
+        List.of(option("overflow", "SILENT"), option("complex_number_result", "NAN")),
+        function.options());
+    assertFullRoundTrip(query, creates);
   }
 }
