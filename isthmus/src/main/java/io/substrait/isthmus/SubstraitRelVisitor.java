@@ -368,9 +368,10 @@ public class SubstraitRelVisitor extends RelNodeVisitor<Rel, RuntimeException> {
   public Rel visit(org.apache.calcite.rel.core.Aggregate aggregate) {
     // Substrait's std_dev/variance functions only define fp32/fp64 signatures. If a statistical
     // aggregate has a non-floating-point argument, rewrite the aggregate to cast that argument to
-    // fp64 and cast the result back to the type Calcite inferred, then convert the rewritten plan
-    // through the normal path. The rewrite is idempotent (fp32/fp64 arguments are left untouched),
-    // so it terminates when the converted plan is re-converted.
+    // fp64 and cast the result back to the type Calcite inferred (a no-op for the Substrait
+    // variants in AggregateFunctions, which return fp64 for such an argument), then convert the
+    // rewritten plan through the normal path. The rewrite is idempotent (fp32/fp64 arguments are
+    // left untouched), so it terminates when the converted plan is re-converted.
     RelNode rewritten = castStatisticalAggregatesToFloatingPoint(aggregate);
     if (rewritten != aggregate) {
       return apply(rewritten);
@@ -603,6 +604,11 @@ public class SubstraitRelVisitor extends RelNodeVisitor<Rel, RuntimeException> {
    *   <li>casts the aggregate's results back to the types Calcite originally inferred, via a
    *       projection on top, so the aggregate's output row type is preserved.
    * </ol>
+   *
+   * <p>The Substrait variants in {@link AggregateFunctions}, which SQL resolves to, infer {@code
+   * DOUBLE} for an exact numeric argument, so for them the cast back is a no-op. Calcite's own
+   * operators, as a {@code RelBuilder} creates them, type the result like {@code AVG}, so their
+   * result is cast back to the argument's type.
    *
    * <p>The rewrite is idempotent: fp32/fp64 arguments are left untouched, so converting the
    * rewritten plan (whose statistical arguments are already fp64) produces no further rewrite and

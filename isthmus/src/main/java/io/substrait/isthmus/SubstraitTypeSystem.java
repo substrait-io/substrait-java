@@ -211,10 +211,11 @@ public class SubstraitTypeSystem extends RelDataTypeSystemImpl {
    * Returns the type of an {@code AVG} as the Substrait extensions declare it: a decimal average
    * keeps its scale at precision 38, and every other type averages to itself.
    *
-   * <p>Calcite routes {@code STDDEV_POP}, {@code STDDEV_SAMP}, {@code VAR_POP} and {@code VAR_SAMP}
-   * through this hook as well, and it cannot tell which function called it, so over a decimal they
-   * become {@code DECIMAL(38, s)} too. No extension declares a decimal {@code std_dev} or {@code
-   * variance}: the argument is cast to {@code fp64} and the result cast back.
+   * <p>Calcite routes its own {@code STDDEV_POP}, {@code STDDEV_SAMP}, {@code VAR_POP} and {@code
+   * VAR_SAMP} through this hook as well, and it cannot tell which function called it, so over a
+   * decimal they become {@code DECIMAL(38, s)} too. The Substrait variants of these functions in
+   * {@link AggregateFunctions} use it only for a floating-point argument: no extension declares an
+   * integer or decimal {@code std_dev} or {@code variance}, so they return {@code DOUBLE} for one.
    *
    * @param typeFactory the type factory
    * @param argumentType the type of the averaged values

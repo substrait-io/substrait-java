@@ -11,6 +11,7 @@ import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rel.type.RelDataTypeFactory;
 import org.apache.calcite.sql.SqlAggFunction;
 import org.apache.calcite.sql.SqlCall;
+import org.apache.calcite.sql.SqlFunctionCategory;
 import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlOperandCountRange;
 import org.apache.calcite.sql.SqlOperatorBinding;
@@ -23,7 +24,10 @@ import org.apache.calcite.sql.fun.SqlAvgAggFunction;
 import org.apache.calcite.sql.fun.SqlMinMaxAggFunction;
 import org.apache.calcite.sql.fun.SqlSumAggFunction;
 import org.apache.calcite.sql.fun.SqlSumEmptyIsZeroAggFunction;
+import org.apache.calcite.sql.type.OperandTypes;
 import org.apache.calcite.sql.type.ReturnTypes;
+import org.apache.calcite.sql.type.SqlTypeName;
+import org.apache.calcite.sql.type.SqlTypeUtil;
 import org.apache.calcite.util.Optionality;
 
 /**
@@ -48,25 +52,37 @@ public class AggregateFunctions {
    * Standard deviation (population) aggregate function. Maps to Substrait's std_dev function with
    * distribution=POPULATION enum argument.
    */
-  public static SqlAggFunction STDDEV_POP = new SubstraitAvgAggFunction(SqlKind.STDDEV_POP);
+  public static SqlAggFunction STDDEV_POP =
+      new SubstraitStatisticalAggFunction("STDDEV_POP", SqlKind.STDDEV_POP);
 
   /**
    * Standard deviation (sample) aggregate function. Maps to Substrait's std_dev function with
    * distribution=SAMPLE enum argument.
    */
-  public static SqlAggFunction STDDEV_SAMP = new SubstraitAvgAggFunction(SqlKind.STDDEV_SAMP);
+  public static SqlAggFunction STDDEV_SAMP =
+      new SubstraitStatisticalAggFunction("STDDEV_SAMP", SqlKind.STDDEV_SAMP);
+
+  /** {@code STDDEV}, Calcite's alias of {@link #STDDEV_SAMP}. */
+  public static final SqlAggFunction STDDEV =
+      new SubstraitStatisticalAggFunction("STDDEV", SqlKind.STDDEV_SAMP);
 
   /**
    * Variance (population) aggregate function. Maps to Substrait's variance function with
    * distribution=POPULATION enum argument.
    */
-  public static SqlAggFunction VAR_POP = new SubstraitAvgAggFunction(SqlKind.VAR_POP);
+  public static SqlAggFunction VAR_POP =
+      new SubstraitStatisticalAggFunction("VAR_POP", SqlKind.VAR_POP);
 
   /**
    * Variance (sample) aggregate function. Maps to Substrait's variance function with
    * distribution=SAMPLE enum argument.
    */
-  public static SqlAggFunction VAR_SAMP = new SubstraitAvgAggFunction(SqlKind.VAR_SAMP);
+  public static SqlAggFunction VAR_SAMP =
+      new SubstraitStatisticalAggFunction("VAR_SAMP", SqlKind.VAR_SAMP);
+
+  /** {@code VARIANCE}, Calcite's alias of {@link #VAR_SAMP}. */
+  public static final SqlAggFunction VARIANCE =
+      new SubstraitStatisticalAggFunction("VARIANCE", SqlKind.VAR_SAMP);
 
   /** Substrait-specific SUM aggregate function (nullable return type). */
   public static final SqlAggFunction SUM = new SubstraitSumAggFunction();
@@ -267,6 +283,45 @@ public class AggregateFunctions {
       return typeFactory.createTypeWithNullability(
           typeFactory.getTypeSystem().deriveAvgAggType(typeFactory, opBinding.getOperandType(0)),
           true);
+    }
+  }
+
+  /**
+   * Substrait variant of Calcite's {@code STDDEV_POP}, {@code STDDEV_SAMP}, {@code VAR_POP} and
+   * {@code VAR_SAMP} that forces nullable return type and returns {@code DOUBLE} for an exact
+   * numeric argument.
+   *
+   * <p>Calcite types these functions like {@code AVG}, through {@link
+   * org.apache.calcite.rel.type.RelDataTypeSystem#deriveAvgAggType}, so the standard deviation of
+   * an integer would be an integer. Substrait's {@code std_dev} and {@code variance} are declared
+   * only for {@code fp32} and {@code fp64}, returning the type of their argument, so an integer or
+   * decimal argument is converted to {@code fp64} and the result is {@code fp64}. A floating-point
+   * argument keeps the type Calcite derives.
+   */
+  private static class SubstraitStatisticalAggFunction extends SqlAggFunction {
+    SubstraitStatisticalAggFunction(String name, SqlKind kind) {
+      // The same operand checking and properties as Calcite's SqlAvgAggFunction
+      super(
+          name,
+          null,
+          kind,
+          SubstraitStatisticalAggFunction::inferStatisticalReturnType,
+          null,
+          OperandTypes.NUMERIC,
+          SqlFunctionCategory.NUMERIC,
+          false,
+          false,
+          Optionality.FORBIDDEN);
+    }
+
+    private static RelDataType inferStatisticalReturnType(SqlOperatorBinding opBinding) {
+      RelDataTypeFactory typeFactory = opBinding.getTypeFactory();
+      RelDataType argumentType = opBinding.getOperandType(0);
+      RelDataType type =
+          SqlTypeUtil.isExactNumeric(argumentType)
+              ? typeFactory.createSqlType(SqlTypeName.DOUBLE)
+              : typeFactory.getTypeSystem().deriveAvgAggType(typeFactory, argumentType);
+      return typeFactory.createTypeWithNullability(type, true);
     }
   }
 
