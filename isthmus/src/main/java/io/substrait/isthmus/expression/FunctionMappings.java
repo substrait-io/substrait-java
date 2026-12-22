@@ -86,6 +86,25 @@ public class FunctionMappings {
           "REVERSE", ReturnTypes.ARG0_NULLABLE, OperandTypes.CHARACTER, SqlFunctionCategory.STRING);
 
   /**
+   * The {@code CONTAINS(input, substring)} function, the target of the Substrait {@code contains}
+   * function: whether {@code input} contains {@code substring}, case-sensitively. Calcite's nearest
+   * operator, {@link SqlLibraryOperators#CONTAINS_SUBSTR}, normalizes and case-folds both arguments
+   * and searches only the values of an input that parses as JSON, so Isthmus defines its own.
+   *
+   * <p>Calcite's Enumerable convention cannot execute this operator because it has no {@code
+   * RexImpTable} implementor. A Substrait {@code contains} call therefore converts to the
+   * executable {@code POSITION(substring IN input) > 0} instead. The operator is not registered for
+   * SQL parsing: in Calcite SQL, {@code CONTAINS} is a reserved word for the period predicate
+   * {@link SqlStdOperatorTable#CONTAINS}.
+   */
+  public static final SqlFunction CONTAINS =
+      SqlBasicFunction.create(
+          "CONTAINS",
+          ReturnTypes.BOOLEAN_NULLABLE,
+          OperandTypes.family(SqlTypeFamily.CHARACTER, SqlTypeFamily.CHARACTER),
+          SqlFunctionCategory.STRING);
+
+  /**
    * The Substrait datetime subtraction function.
    *
    * <p>Calcite's datetime subtraction operators either infer their return type from a third
@@ -182,6 +201,7 @@ public class FunctionMappings {
               s(RIGHTSHIFT, "shift_right"),
               s(SqlLibraryOperators.STARTS_WITH, "starts_with"),
               s(SqlLibraryOperators.ENDS_WITH, "ends_with"),
+              s(CONTAINS, "contains"),
               s(SqlStdOperatorTable.POSITION, "strpos"),
               s(SqlLibraryOperators.LEFT, "left"),
               s(SqlLibraryOperators.RIGHT, "right"),
