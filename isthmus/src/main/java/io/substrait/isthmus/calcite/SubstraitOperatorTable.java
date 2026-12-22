@@ -41,6 +41,12 @@ public class SubstraitOperatorTable implements SqlOperatorTable {
               AggregateFunctions.MAX,
               AggregateFunctions.MIN,
               AggregateFunctions.AVG,
+              AggregateFunctions.STDDEV_POP,
+              AggregateFunctions.STDDEV_SAMP,
+              AggregateFunctions.STDDEV,
+              AggregateFunctions.VAR_POP,
+              AggregateFunctions.VAR_SAMP,
+              AggregateFunctions.VARIANCE,
               AggregateFunctions.SUM,
               AggregateFunctions.SUM0));
 

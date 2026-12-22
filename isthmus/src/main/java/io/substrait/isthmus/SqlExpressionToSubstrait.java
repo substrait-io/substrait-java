@@ -3,6 +3,7 @@ package io.substrait.isthmus;
 import io.substrait.extendedexpression.ExtendedExpression;
 import io.substrait.extendedexpression.ExtendedExpressionProtoConverter;
 import io.substrait.extendedexpression.ImmutableExtendedExpression.Builder;
+import io.substrait.isthmus.calcite.SubstraitConvertletTable;
 import io.substrait.isthmus.calcite.SubstraitTable;
 import io.substrait.isthmus.expression.RexExpressionConverter;
 import io.substrait.isthmus.sql.SubstraitCreateStatementParser;
@@ -25,7 +26,6 @@ import org.apache.calcite.sql.parser.SqlParseException;
 import org.apache.calcite.sql.parser.SqlParser;
 import org.apache.calcite.sql.validate.SqlValidator;
 import org.apache.calcite.sql2rel.SqlToRelConverter;
-import org.apache.calcite.sql2rel.StandardConvertletTable;
 
 /**
  * Converts SQL expressions to Substrait {@link io.substrait.proto.ExtendedExpression} payloads.
@@ -194,7 +194,7 @@ public class SqlExpressionToSubstrait extends SqlConverterBase {
             validator,
             catalogReader,
             relOptCluster,
-            StandardConvertletTable.INSTANCE,
+            SubstraitConvertletTable.INSTANCE,
             converterConfig);
     return converter.convertExpression(validSqlNode, nameToNodeMap);
   }

@@ -3,6 +3,7 @@ package io.substrait.isthmus.sql;
 import io.substrait.isthmus.ConverterProvider;
 import io.substrait.isthmus.SubstraitTypeSystem;
 import io.substrait.isthmus.Utils;
+import io.substrait.isthmus.calcite.SubstraitConvertletTable;
 import io.substrait.isthmus.calcite.rel.DdlSqlToRelConverter;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -21,7 +22,6 @@ import org.apache.calcite.sql.SqlOperatorTable;
 import org.apache.calcite.sql.parser.SqlParseException;
 import org.apache.calcite.sql.validate.SqlValidator;
 import org.apache.calcite.sql2rel.SqlToRelConverter;
-import org.apache.calcite.sql2rel.StandardConvertletTable;
 
 /**
  * Substrait flavoured SQL processor provided as a utility for testing and experimentation,
@@ -244,7 +244,7 @@ public class SubstraitSqlToCalcite {
             validator,
             catalogReader,
             cluster,
-            StandardConvertletTable.INSTANCE,
+            SubstraitConvertletTable.INSTANCE,
             SqlToRelConverter.CONFIG);
     DdlSqlToRelConverter ddlSqlToRelConverter = new DdlSqlToRelConverter(converter);
     return sqlNodes.stream()
