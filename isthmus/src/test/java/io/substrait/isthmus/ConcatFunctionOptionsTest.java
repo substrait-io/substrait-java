@@ -20,9 +20,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 import org.apache.calcite.DataContexts;
+import org.apache.calcite.rex.RexBuilder;
+import org.apache.calcite.rex.RexCall;
 import org.apache.calcite.rex.RexExecutorImpl;
 import org.apache.calcite.rex.RexLiteral;
 import org.apache.calcite.rex.RexNode;
+import org.apache.calcite.rex.RexUtil;
+import org.apache.calcite.sql.fun.SqlLibraryOperators;
+import org.apache.calcite.sql.type.SqlTypeName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -43,14 +48,23 @@ class ConcatFunctionOptionsTest extends PlanTestBase {
           TypeConverter.DEFAULT);
 
   private Expression.ScalarFunctionInvocation concat(List<FunctionOption> options) {
+    return concat(
+        options, ExpressionCreator.string(false, "a"), ExpressionCreator.typedNull(N.STRING));
+  }
+
+  private Expression.ScalarFunctionInvocation concat(
+      List<FunctionOption> options, Expression... arguments) {
     Expression.ScalarFunctionInvocation call =
-        sb.scalarFn(
-            DefaultExtensionCatalog.FUNCTIONS_STRING,
-            "concat:str",
-            N.STRING,
-            ExpressionCreator.string(false, "a"),
-            ExpressionCreator.typedNull(N.STRING));
+        sb.scalarFn(DefaultExtensionCatalog.FUNCTIONS_STRING, "concat:str", N.STRING, arguments);
     return Expression.ScalarFunctionInvocation.builder().from(call).options(options).build();
+  }
+
+  private String evaluate(RexNode rex) {
+    List<RexNode> reduced = new ArrayList<>();
+    new RexExecutorImpl(DataContexts.EMPTY).reduce(creator.rex(), List.of(rex), reduced);
+    // The reducer keeps the call's nullable type with a cast around the literal.
+    RexNode literal = RexUtil.removeNullabilityCast(typeFactory, reduced.get(0));
+    return ((RexLiteral) literal).getValueAs(String.class);
   }
 
   private FunctionOption nullHandling(String... preferences) {
@@ -89,20 +103,49 @@ class ConcatFunctionOptionsTest extends PlanTestBase {
   @ParameterizedTest
   @ValueSource(strings = {"IGNORE_NULLS", "IGNORE_NULLS,ACCEPT_NULLS", "ACCEPT_NULLS,IGNORE_NULLS"})
   void selectsTheFirstSupportedPreference(String preferences) {
-    Expression.ScalarFunctionInvocation original =
-        concat(List.of(nullHandling(preferences.split(","))));
-    if (preferences.equals("IGNORE_NULLS")) {
-      UnsupportedOperationException failure =
-          assertThrows(
-              UnsupportedOperationException.class,
-              () -> original.accept(toRex, Context.newContext()));
-      assertTrue(failure.getMessage().contains("ACCEPT_NULLS"));
-    } else {
-      RexNode rex = original.accept(toRex, Context.newContext());
-      Expression.ScalarFunctionInvocation back =
-          (Expression.ScalarFunctionInvocation) rex.accept(fromRex);
-      assertEquals(List.of(nullHandling("ACCEPT_NULLS")), back.options());
-    }
+    String[] values = preferences.split(",");
+    RexNode rex = concat(List.of(nullHandling(values))).accept(toRex, Context.newContext());
+    assertEquals(
+        values[0].equals("IGNORE_NULLS")
+            ? SqlLibraryOperators.CONCAT_FUNCTION_WITH_NULL
+            : SqlLibraryOperators.CONCAT_FUNCTION,
+        ((RexCall) rex).getOperator());
+    Expression.ScalarFunctionInvocation back =
+        (Expression.ScalarFunctionInvocation) rex.accept(fromRex);
+    assertEquals(List.of(nullHandling(values[0])), back.options());
+  }
+
+  @Test
+  void ignoreNullsTreatsNullArgumentsAsEmptyStrings() {
+    Expression nullString = ExpressionCreator.typedNull(N.STRING);
+    RexNode oneNull =
+        concat(List.of(nullHandling("IGNORE_NULLS"))).accept(toRex, Context.newContext());
+    assertEquals("a", evaluate(oneNull));
+    RexNode allNull =
+        concat(List.of(nullHandling("IGNORE_NULLS")), nullString, nullString)
+            .accept(toRex, Context.newContext());
+    assertEquals("", evaluate(allNull));
+  }
+
+  @Test
+  void roundTripKeepsIgnoreNulls() {
+    Expression.ScalarFunctionInvocation original = concat(List.of(nullHandling("IGNORE_NULLS")));
+    RexNode rex = original.accept(toRex, Context.newContext());
+    assertEquals(original, rex.accept(fromRex));
+  }
+
+  @Test
+  void calciteConcatWithNullExportsIgnoreNulls() {
+    RexBuilder rex = creator.rex();
+    RexNode call =
+        rex.makeCall(
+            SqlLibraryOperators.CONCAT_FUNCTION_WITH_NULL,
+            rex.makeLiteral("a"),
+            rex.makeNullLiteral(typeFactory.createSqlType(SqlTypeName.VARCHAR)));
+    Expression.ScalarFunctionInvocation exported =
+        (Expression.ScalarFunctionInvocation) call.accept(fromRex);
+    assertEquals("concat", exported.declaration().name());
+    assertEquals(List.of(nullHandling("IGNORE_NULLS")), exported.options());
   }
 
   @Test
@@ -121,6 +164,17 @@ class ConcatFunctionOptionsTest extends PlanTestBase {
     Expression.ScalarFunctionInvocation back =
         (Expression.ScalarFunctionInvocation) rex.accept(fromRex);
     assertEquals(List.of(nullHandling("ACCEPT_NULLS")), back.options());
+  }
+
+  @Test
+  void rejectsConflictingOptions() {
+    UnsupportedOperationException failure =
+        assertThrows(
+            UnsupportedOperationException.class,
+            () ->
+                concat(List.of(nullHandling("IGNORE_NULLS"), nullHandling("ACCEPT_NULLS")))
+                    .accept(toRex, Context.newContext()));
+    assertTrue(failure.getMessage().contains("Conflicting concat option: null_handling"));
   }
 
   @Test
