@@ -13,7 +13,10 @@ import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.type.SqlTypeName;
 
-/** Signed integer arithmetic options supported by Calcite. */
+/**
+ * Integer arithmetic options supported by Calcite, for the signed integers of {@code
+ * functions_arithmetic} and the unsigned integers of {@code unsigned_integers}.
+ */
 final class IntegerFunctionOptions implements ScalarFunctionOptionPolicy {
   @Override
   public SqlOperator signatureOperator(RexCall call) {
@@ -37,21 +40,32 @@ final class IntegerFunctionOptions implements ScalarFunctionOptionPolicy {
   }
 
   static boolean integerCall(RexCall call) {
-    return SqlTypeName.INT_TYPES.contains(call.getType().getSqlTypeName())
-        && call.getOperands().stream()
-            .allMatch(arg -> SqlTypeName.INT_TYPES.contains(arg.getType().getSqlTypeName()));
+    return isInteger(call.getType().getSqlTypeName())
+        && call.getOperands().stream().allMatch(arg -> isInteger(arg.getType().getSqlTypeName()));
+  }
+
+  private static boolean isInteger(SqlTypeName typeName) {
+    return SqlTypeName.INT_TYPES.contains(typeName)
+        || SqlTypeName.UNSIGNED_TYPES.contains(typeName);
   }
 
   private static Binding binding(ScalarFunctionVariant function) {
-    if (!DefaultExtensionCatalog.FUNCTIONS_ARITHMETIC.equals(function.urn())) {
+    List<String> types;
+    if (DefaultExtensionCatalog.FUNCTIONS_ARITHMETIC.equals(function.urn())) {
+      types = List.of("i8", "i16", "i32", "i64");
+    } else if (DefaultExtensionCatalog.UNSIGNED_INTEGERS.equals(function.urn())) {
+      types = List.of("u!u8", "u!u16", "u!u32", "u!u64");
+    } else {
       return null;
     }
     String name = function.name();
-    for (String type : List.of("i8", "i16", "i32", "i64")) {
+    for (String type : types) {
       if (!function.key().equals(name + ":" + type + "_" + type)) {
         continue;
       }
-      boolean narrow = type.equals("i8") || type.equals("i16");
+      // Calcite range-checks the result of plain narrow signed arithmetic when it is not nullable,
+      // and of plain unsigned arithmetic always, so neither has a SILENT overflow.
+      boolean narrow = type.equals("i8") || type.equals("i16") || type.startsWith("u!");
       switch (name) {
         case "add":
           return new Binding(
@@ -90,7 +104,8 @@ final class IntegerFunctionOptions implements ScalarFunctionOptionPolicy {
     // replace a plain operator with a checked equivalent before execution.
     // Plain narrow arithmetic range-checks required results but wraps nullable ones.
     // Planner nullability inference can change that choice, so do not promise a policy.
-    if (!binding.narrow || call.getOperator() == binding.checked) {
+    if (function.options().containsKey("overflow")
+        && (!binding.narrow || call.getOperator() == binding.checked)) {
       String overflow =
           call.getOperator() == binding.checked && !binding.modulus ? "ERROR" : "SILENT";
       options.add(option("overflow", overflow));

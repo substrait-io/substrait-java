@@ -8,6 +8,7 @@ import io.substrait.isthmus.TypeConverter;
 import io.substrait.type.Type;
 import io.substrait.type.TypeCreator;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -261,6 +262,19 @@ public class LiteralConverter {
             nullable, ByteString.copyFrom(literal.getValueAs(byte[].class)));
       case UUID:
         return ExpressionCreator.uuid(nullable, literal.getValueAs(UUID.class));
+      case UTINYINT:
+      case USMALLINT:
+      case UINTEGER:
+      case UBIGINT:
+        {
+          BigInteger value =
+              UnsignedIntegerLiterals.valueIn(bd(literal), resultType.getSqlTypeName());
+          if (UnsignedIntegerLiterals.isUnsignedType(type) && value != null) {
+            return UnsignedIntegerLiterals.literal((Type.UserDefined) type, value);
+          }
+          throw new IllegalArgumentException(
+              String.format("Unable to convert %s to a literal of type %s", literal, type));
+        }
       case SYMBOL:
         {
           Object value = literal.getValue();

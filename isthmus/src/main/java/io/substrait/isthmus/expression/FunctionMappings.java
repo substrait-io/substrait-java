@@ -240,17 +240,23 @@ public class FunctionMappings {
           .addAll(AGGREGATE_SIGS)
           .build();
 
+  /**
+   * The result types of the numeric {@code add} and {@code subtract}, which bind to {@code PLUS}
+   * and {@code MINUS}, including the unsigned integer types of the {@code unsigned_integers}
+   * extension.
+   */
+  private static final Set<String> NUMERIC_RESULT_TYPES =
+      Set.of("i8", "i16", "i32", "i64", "fp32", "fp64", "dec", "u!u8", "u!u16", "u!u32", "u!u64");
+
   /** Type-based resolvers to disambiguate Calcite operators by expected output type. */
   public static final Map<SqlOperator, TypeBasedResolver> OPERATOR_RESOLVER =
       Map.of(
           SqlStdOperatorTable.PLUS,
-          resolver(
-              SqlStdOperatorTable.PLUS, Set.of("i8", "i16", "i32", "i64", "fp32", "fp64", "dec")),
+          resolver(SqlStdOperatorTable.PLUS, NUMERIC_RESULT_TYPES),
           SqlStdOperatorTable.DATETIME_PLUS,
           resolver(SqlStdOperatorTable.DATETIME_PLUS, Set.of("date", "ts", "tstz", "pts", "ptstz")),
           SqlStdOperatorTable.MINUS,
-          resolver(
-              SqlStdOperatorTable.MINUS, Set.of("i8", "i16", "i32", "i64", "fp32", "fp64", "dec")),
+          resolver(SqlStdOperatorTable.MINUS, NUMERIC_RESULT_TYPES),
           DATETIME_SUBTRACT,
           resolver(DATETIME_SUBTRACT, Set.of("date", "ts", "tstz", "pts", "ptstz")),
           SqlStdOperatorTable.BIT_LEFT_SHIFT,

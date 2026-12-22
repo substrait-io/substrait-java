@@ -2,6 +2,7 @@ package io.substrait.isthmus;
 
 import static io.substrait.isthmus.SubstraitTypeSystem.YEAR_MONTH_INTERVAL;
 
+import io.substrait.extension.DefaultExtensionCatalog;
 import io.substrait.function.NullableType;
 import io.substrait.function.TypeExpression;
 import io.substrait.type.NamedStruct;
@@ -37,10 +38,12 @@ public class TypeConverter {
   private final UserTypeMapper userTypeMapper;
 
   /**
-   * Default {@link TypeConverter} instance that does not handle user-defined types.
+   * Default {@link TypeConverter} instance that maps no user-defined types of its own.
    *
    * <p>Both {@link UserTypeMapper#toSubstrait(RelDataType)} and {@link
    * UserTypeMapper#toCalcite(Type.UserDefined)} return {@code null} in this default configuration.
+   * Like every {@link TypeConverter}, it still converts the types of the {@code unsigned_integers}
+   * extension, which Calcite has natively.
    */
   public static final TypeConverter DEFAULT =
       new TypeConverter(
@@ -60,6 +63,11 @@ public class TypeConverter {
 
   /**
    * Creates a {@link TypeConverter} with a provided user type mapper.
+   *
+   * <p>The mapper is consulted first in both directions. The types {@code u8}, {@code u16}, {@code
+   * u32} and {@code u64} of the {@code unsigned_integers} extension that it leaves unmapped convert
+   * to and from Calcite's {@link SqlTypeName#UTINYINT}, {@link SqlTypeName#USMALLINT}, {@link
+   * SqlTypeName#UINTEGER} and {@link SqlTypeName#UBIGINT}.
    *
    * @param userTypeMapper Mapper for converting user-defined types between Calcite and Substrait.
    */
@@ -200,6 +208,14 @@ public class TypeConverter {
         return creator.fixedBinary(type.getPrecision());
       case UUID:
         return creator.UUID;
+      case UTINYINT:
+        return creator.userDefined(DefaultExtensionCatalog.UNSIGNED_INTEGERS, "u8");
+      case USMALLINT:
+        return creator.userDefined(DefaultExtensionCatalog.UNSIGNED_INTEGERS, "u16");
+      case UINTEGER:
+        return creator.userDefined(DefaultExtensionCatalog.UNSIGNED_INTEGERS, "u32");
+      case UBIGINT:
+        return creator.userDefined(DefaultExtensionCatalog.UNSIGNED_INTEGERS, "u64");
       case MAP:
         {
           MapSqlType map = (MapSqlType) type;
@@ -517,8 +533,35 @@ public class TypeConverter {
       if (type != null) {
         return type;
       }
+      SqlTypeName unsigned = unsignedTypeName(expr);
+      if (unsigned != null) {
+        return t(n(expr), unsigned);
+      }
       throw new UnsupportedOperationException(
           String.format("Unable to map user-defined type: %s", expr));
+    }
+
+    /**
+     * Returns Calcite's unsigned integer type for a type of the {@code unsigned_integers}
+     * extension, whose u8, u16, u32 and u64 have the ranges of Calcite's UTINYINT to UBIGINT.
+     */
+    private static @Nullable SqlTypeName unsignedTypeName(Type.UserDefined type) {
+      if (!DefaultExtensionCatalog.UNSIGNED_INTEGERS.equals(type.urn())
+          || !type.typeParameters().isEmpty()) {
+        return null;
+      }
+      switch (type.name()) {
+        case "u8":
+          return SqlTypeName.UTINYINT;
+        case "u16":
+          return SqlTypeName.USMALLINT;
+        case "u32":
+          return SqlTypeName.UINTEGER;
+        case "u64":
+          return SqlTypeName.UBIGINT;
+        default:
+          return null;
+      }
     }
 
     private boolean n(NullableType type) {
