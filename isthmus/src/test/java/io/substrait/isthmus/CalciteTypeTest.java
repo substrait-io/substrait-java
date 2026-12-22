@@ -327,6 +327,34 @@ class CalciteTypeTest extends CalciteObjs {
   }
 
   @Test
+  void func() {
+    testType(
+        TypeCreator.NULLABLE.func(
+            List.of(TypeCreator.REQUIRED.I32, TypeCreator.NULLABLE.STRING),
+            TypeCreator.NULLABLE.BOOLEAN),
+        type.createFunctionSqlType(
+            type.createStructType(
+                List.of(type.createSqlType(SqlTypeName.INTEGER), tN(SqlTypeName.VARCHAR)),
+                List.of("p0", "p1")),
+            tN(SqlTypeName.BOOLEAN)));
+  }
+
+  /** Calcite's function type is always nullable, so a required one converts to a nullable one. */
+  @Test
+  void aRequiredFuncBecomesNullable() {
+    Type.Func required =
+        TypeCreator.REQUIRED.func(List.of(TypeCreator.REQUIRED.I32), TypeCreator.REQUIRED.I64);
+
+    RelDataType calcite = TypeConverter.DEFAULT.toCalcite(type, required);
+
+    assertEquals(SqlTypeName.FUNCTION, calcite.getSqlTypeName());
+    assertTrue(calcite.isNullable());
+    assertEquals(
+        TypeCreator.NULLABLE.func(List.of(TypeCreator.REQUIRED.I32), TypeCreator.REQUIRED.I64),
+        TypeConverter.DEFAULT.toSubstrait(calcite));
+  }
+
+  @Test
   void struct() {
     testType(
         TypeCreator.REQUIRED.struct(TypeCreator.REQUIRED.STRING, TypeCreator.REQUIRED.I8),
