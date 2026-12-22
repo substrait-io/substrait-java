@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import org.apache.calcite.avatica.util.TimeUnitRange;
 import org.apache.calcite.rex.RexBuilder;
 import org.apache.calcite.rex.RexLiteral;
@@ -31,6 +32,17 @@ import org.apache.calcite.sql.type.SqlTypeName;
 public class EnumConverter {
 
   private static final Map<ArgAnchor, Class<? extends Enum<?>>> calciteEnumMap = new HashMap<>();
+
+  /**
+   * Substrait extract components mapped to a Calcite {@link TimeUnitRange} of another name. Every
+   * other component is looked up in Calcite by its Substrait name.
+   */
+  private static final Map<String, TimeUnitRange> RENAMED_EXTRACT_COMPONENTS =
+      Map.of("ISO_YEAR", TimeUnitRange.ISOYEAR, "UNIX_TIME", TimeUnitRange.EPOCH);
+
+  private static final Map<TimeUnitRange, String> RENAMED_TIME_UNITS =
+      RENAMED_EXTRACT_COMPONENTS.entrySet().stream()
+          .collect(Collectors.toUnmodifiableMap(Map.Entry::getValue, Map.Entry::getKey));
 
   static {
     calciteEnumMap.put(
@@ -86,10 +98,29 @@ public class EnumConverter {
         StatisticalDistribution.class);
   }
 
+  private static TimeUnitRange toTimeUnitRange(String component) {
+    TimeUnitRange renamed = RENAMED_EXTRACT_COMPONENTS.get(component);
+    if (renamed != null) {
+      return renamed;
+    }
+    try {
+      return TimeUnitRange.valueOf(component);
+    } catch (IllegalArgumentException e) {
+      throw new UnsupportedOperationException(
+          String.format(
+              "Extract component %s has no Calcite TimeUnitRange of that name", component),
+          e);
+    }
+  }
+
+  private static String toSubstraitOption(Enum<?> value) {
+    return RENAMED_TIME_UNITS.getOrDefault(value, value.name());
+  }
+
   private static Optional<Enum<?>> constructValue(
       Class<? extends Enum<?>> cls, Supplier<Optional<String>> option) {
     if (cls.isAssignableFrom(TimeUnitRange.class)) {
-      return option.get().map(TimeUnitRange::valueOf);
+      return option.get().map(EnumConverter::toTimeUnitRange);
     }
 
     if (cls.isAssignableFrom(SqlTrimFunction.Flag.class)) {
@@ -154,7 +185,8 @@ public class EnumConverter {
           if (!literal.isNull() && (v instanceof Enum)) {
             Enum<?> value = (Enum<?>) v;
             ArgAnchor enumAnchor = argAnchor(function, argIdx);
-            return findEnumArg(function, enumAnchor).map(ea -> EnumArg.of(ea, value.name()));
+            return findEnumArg(function, enumAnchor)
+                .map(ea -> EnumArg.of(ea, toSubstraitOption(value)));
           }
 
           return Optional.empty();

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import io.substrait.expression.EnumArg;
@@ -36,7 +37,9 @@ import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Verify that "problematic" Substrait functions can be converted to Calcite and back successfully
@@ -62,6 +65,8 @@ class FunctionConversionTest extends PlanTestBase {
               .toList(),
           windowFnConverter,
           TypeConverter.DEFAULT);
+
+  private static final String EXTRACT_CREATES = "CREATE TABLE t (d DATE, ts TIMESTAMP(6))";
 
   @ParameterizedTest
   @MethodSource("subtractDateIDayTypes")
@@ -177,6 +182,66 @@ class FunctionConversionTest extends PlanTestBase {
 
     RexCall extract = (RexCall) calciteExpr;
     assertEquals("EXTRACT(FLAG(MONTH), 1970-01-01 00:00:00:TIMESTAMP(6))", extract.toString());
+  }
+
+  @ParameterizedTest
+  @CsvSource({"ISO_YEAR,ISOYEAR", "UNIX_TIME,EPOCH"})
+  void extractComponentNamedDifferentlyInCalcite(String component, String timeUnit) {
+    ScalarFunctionInvocation reqPtsFn =
+        sb.scalarFn(
+            DefaultExtensionCatalog.FUNCTIONS_DATETIME,
+            "extract:req_pts",
+            TypeCreator.REQUIRED.I64,
+            EnumArg.builder().value(component).build(),
+            Expression.PrecisionTimestampLiteral.builder().value(0).precision(6).build());
+
+    RexNode calciteExpr = reqPtsFn.accept(expressionRexConverter, Context.newContext());
+    assertEquals(
+        "EXTRACT(FLAG(" + timeUnit + "), 1970-01-01 00:00:00:TIMESTAMP(6))",
+        calciteExpr.toString());
+
+    Expression reverse = calciteExpr.accept(rexExpressionConverter);
+    assertEquals(reqPtsFn, reverse);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"US_YEAR", "SUBSECOND"})
+  void extractComponentWithoutCalciteTimeUnit(String component) {
+    ScalarFunctionInvocation reqPtsFn =
+        sb.scalarFn(
+            DefaultExtensionCatalog.FUNCTIONS_DATETIME,
+            "extract:req_pts",
+            TypeCreator.REQUIRED.I64,
+            EnumArg.builder().value(component).build(),
+            Expression.PrecisionTimestampLiteral.builder().value(0).precision(6).build());
+
+    UnsupportedOperationException e =
+        assertThrows(
+            UnsupportedOperationException.class,
+            () -> reqPtsFn.accept(expressionRexConverter, Context.newContext()));
+    assertTrue(e.getMessage().contains(component), e.getMessage());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "ISOYEAR,d,ISO_YEAR",
+    "ISOYEAR,ts,ISO_YEAR",
+    "EPOCH,d,UNIX_TIME",
+    "EPOCH,ts,UNIX_TIME"
+  })
+  void extractTimeUnitNamedDifferentlyInSubstrait(String timeUnit, String column, String component)
+      throws Exception {
+    String query = "SELECT EXTRACT(" + timeUnit + " FROM " + column + ") FROM t";
+
+    Expression expression = firstExpression(query, EXTRACT_CREATES);
+    if (expression instanceof Expression.Cast) {
+      expression = ((Expression.Cast) expression).input();
+    }
+    ScalarFunctionInvocation extract = assertInstanceOf(ScalarFunctionInvocation.class, expression);
+    assertEquals("extract", extract.declaration().name());
+    assertEquals(EnumArg.builder().value(component).build(), extract.arguments().get(0));
+
+    assertFullRoundTrip(query, EXTRACT_CREATES);
   }
 
   @Test
