@@ -60,7 +60,8 @@ public class SubstraitOperatorTable implements SqlOperatorTable {
           List.of(
               CurrentTimezoneFunction.INSTANCE,
               FunctionMappings.RIGHTSHIFT,
-              FunctionMappings.REVERSE));
+              FunctionMappings.REVERSE,
+              FunctionMappings.AND_NOT));
 
   // Utilisation of extended library operators available from calcite 1.35+, i.e hyperbolic
   // functions

@@ -86,6 +86,19 @@ public class FunctionMappings {
           "REVERSE", ReturnTypes.ARG0_NULLABLE, OperandTypes.CHARACTER, SqlFunctionCategory.STRING);
 
   /**
+   * The {@code AND_NOT(a, b)} function, the target of the Substrait {@code and_not} function.
+   * Calcite has no operator for the conjunction of one value and the negation of another, so
+   * Isthmus defines one.
+   *
+   * <p>Calcite's Enumerable convention cannot execute this operator because it has no {@code
+   * RexImpTable} implementor. A Substrait {@code and_not} call therefore converts to the executable
+   * {@code a AND NOT b} instead.
+   */
+  public static final SqlFunction AND_NOT =
+      SqlBasicFunction.create(
+          "AND_NOT", ReturnTypes.BOOLEAN_NULLABLE, OperandTypes.BOOLEAN_BOOLEAN);
+
+  /**
    * The Substrait datetime subtraction function.
    *
    * <p>Calcite's datetime subtraction operators either infer their return type from a third
@@ -125,6 +138,7 @@ public class FunctionMappings {
               s(SqlStdOperatorTable.AND),
               s(SqlStdOperatorTable.OR),
               s(SqlStdOperatorTable.NOT),
+              s(AND_NOT, "and_not"),
               s(SqlStdOperatorTable.LESS_THAN, "lt"),
               s(SqlStdOperatorTable.LESS_THAN_OR_EQUAL, "lte"),
               s(SqlStdOperatorTable.GREATER_THAN, "gt"),
