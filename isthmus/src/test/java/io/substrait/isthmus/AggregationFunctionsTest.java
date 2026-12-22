@@ -7,8 +7,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.common.collect.Streams;
 import io.substrait.expression.Expression;
 import io.substrait.expression.FieldReference;
+import io.substrait.extension.DefaultExtensionCatalog;
+import io.substrait.isthmus.sql.SubstraitCreateStatementParser;
+import io.substrait.plan.Plan;
 import io.substrait.relation.Aggregate;
 import io.substrait.relation.NamedScan;
+import io.substrait.relation.Project;
 import io.substrait.relation.Rel;
 import io.substrait.type.Type;
 import java.util.List;
@@ -17,12 +21,17 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rex.RexNode;
+import org.apache.calcite.sql.SqlAggFunction;
 import org.apache.calcite.sql.SqlDialect;
 import org.apache.calcite.sql.dialect.CalciteSqlDialect;
 import org.apache.calcite.sql.dialect.PostgresqlSqlDialect;
 import org.apache.calcite.sql.dialect.SparkSqlDialect;
+import org.apache.calcite.sql.fun.SqlLibraryOperators;
+import org.apache.calcite.sql.parser.SqlParseException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -45,6 +54,10 @@ class AggregationFunctionsTest extends PlanTestBase {
       Streams.mapWithIndex(tableTypes.stream(), (t, index) -> String.valueOf(index))
           .collect(Collectors.toList());
   private NamedScan numericTypesTable = sb.namedScan(List.of("example"), columnNames, tableTypes);
+
+  // Table with a nullable and a NOT NULL boolean column, grouped by k
+  private static final String BOOLEAN_TABLE =
+      "CREATE TABLE t (k INT NOT NULL, b BOOLEAN, nb BOOLEAN NOT NULL)";
 
   // Create the given function call on the given field of the input
   private Aggregate.Measure functionPicker(Rel input, int field, String fname) {
@@ -187,5 +200,84 @@ class AggregationFunctionsTest extends PlanTestBase {
                 FieldReference.newRootStructReference(2, R.I32),
                 Expression.SortDirection.DESC_NULLS_LAST)),
         converted.getMeasures().get(0).getFunction().sort());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "bool_and, bool_and",
+    "every, bool_and",
+    "logical_and, bool_and",
+    "booland_agg, bool_and",
+    "bool_or, bool_or",
+    "some, bool_or",
+    "logical_or, bool_or",
+    "boolor_agg, bool_or"
+  })
+  void booleanAggregateConvertsToSubstraitBooleanAggregate(
+      String sqlFunction, String substraitFunction) throws SqlParseException {
+    String query = String.format("SELECT k, %1$s(b), %1$s(nb) FROM t GROUP BY k", sqlFunction);
+
+    Plan plan =
+        toSubstraitPlan(
+            query, SubstraitCreateStatementParser.processCreateStatementsToCatalog(BOOLEAN_TABLE));
+    Rel input = plan.getRoots().get(0).getInput();
+    Aggregate aggregate =
+        assertInstanceOf(
+            Aggregate.class, input instanceof Project ? ((Project) input).getInput() : input);
+    assertEquals(
+        List.of(substraitFunction, substraitFunction),
+        aggregate.getMeasures().stream()
+            .map(measure -> measure.getFunction().declaration().name())
+            .collect(Collectors.toList()));
+
+    assertFullRoundTrip(query, BOOLEAN_TABLE);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"bool_and", "bool_or"})
+  void windowedBooleanAggregateRoundTrip(String function) throws SqlParseException {
+    assertFullRoundTrip(
+        String.format("SELECT k, %s(b) OVER (PARTITION BY k) FROM t", function), BOOLEAN_TABLE);
+  }
+
+  static Stream<Arguments> substraitBooleanAggregates() {
+    return Stream.of(
+        Arguments.of("bool_and", SqlLibraryOperators.BOOL_AND),
+        Arguments.of("bool_or", SqlLibraryOperators.BOOL_OR));
+  }
+
+  @ParameterizedTest
+  @MethodSource("substraitBooleanAggregates")
+  void substraitBooleanAggregateConvertsToCalcite(String function, SqlAggFunction expected) {
+    NamedScan scan =
+        sb.namedScan(List.of("t"), List.of("k", "b", "nb"), List.of(R.I32, N.BOOLEAN, R.BOOLEAN));
+    for (Aggregate.Grouping grouping : List.of(sb.grouping(scan), sb.grouping(scan, 0))) {
+      Aggregate rel =
+          Aggregate.builder()
+              .input(scan)
+              .addGroupings(grouping)
+              .addMeasures(
+                  booleanAggregate(function, sb.fieldReference(scan, 1)),
+                  booleanAggregate(function, sb.fieldReference(scan, 2)))
+              .build();
+
+      org.apache.calcite.rel.core.Aggregate calcite =
+          assertInstanceOf(
+              org.apache.calcite.rel.core.Aggregate.class,
+              new SubstraitToCalcite(converterProvider).convert(rel));
+      List<SqlAggFunction> calciteFunctions =
+          calcite.getAggCallList().stream()
+              .map(call -> AggregateFunctions.unwrapBound(call.getAggregation()))
+              .collect(Collectors.toList());
+      assertEquals(List.of(expected, expected), calciteFunctions);
+
+      assertFullRoundTrip(rel);
+    }
+  }
+
+  private Aggregate.Measure booleanAggregate(String function, Expression argument) {
+    return sb.measure(
+        sb.aggregateFn(
+            DefaultExtensionCatalog.FUNCTIONS_BOOLEAN, function + ":bool", N.BOOLEAN, argument));
   }
 }

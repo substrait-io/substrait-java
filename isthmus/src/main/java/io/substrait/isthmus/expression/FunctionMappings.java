@@ -207,6 +207,8 @@ public class FunctionMappings {
               s(SqlStdOperatorTable.COUNT, "count"),
               s(SqlStdOperatorTable.APPROX_COUNT_DISTINCT, "approx_count_distinct"),
               s(AggregateFunctions.AVG, "avg"),
+              s(SqlLibraryOperators.BOOL_AND, "bool_and"),
+              s(SqlLibraryOperators.BOOL_OR, "bool_or"),
               /*
                * Substrait std_dev and variance functions use a leading 'distribution' enum
                * argument (SAMPLE or POPULATION) to distinguish between population and sample
