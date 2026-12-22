@@ -190,6 +190,7 @@ public class FunctionMappings {
               s(SqlLibraryOperators.PARSE_TIME, "strptime_time"),
               s(SqlLibraryOperators.PARSE_TIMESTAMP, "strptime_timestamp"),
               s(SqlLibraryOperators.PARSE_DATE, "strptime_date"),
+              s(SqlStdOperatorTable.CARDINALITY, "cardinality"),
               s(TRANSFORM, "transform"),
               s(FILTER, "filter"),
               s(ANY_MATCH, "any_match"),
