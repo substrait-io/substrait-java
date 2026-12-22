@@ -1,11 +1,13 @@
 package io.substrait.isthmus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.substrait.expression.Expression;
 import io.substrait.expression.ExpressionCreator;
+import io.substrait.expression.FieldReference;
 import io.substrait.expression.FunctionOption;
 import io.substrait.extension.DefaultExtensionCatalog;
 import io.substrait.isthmus.SubstraitRelNodeConverter.Context;
@@ -161,6 +163,10 @@ class IntegerArithmeticOptionsTest extends PlanTestBase {
   }
 
   private Expression.ScalarFunctionInvocation export(RexNode rex) {
+    return (Expression.ScalarFunctionInvocation) exportExpression(rex);
+  }
+
+  private Expression exportExpression(RexNode rex) {
     ScalarFunctionConverter scalar =
         new ScalarFunctionConverter(extensions.scalarFunctions(), typeFactory);
     RexExpressionConverter converter =
@@ -171,7 +177,7 @@ class IntegerArithmeticOptionsTest extends PlanTestBase {
                 .toList(),
             new WindowFunctionConverter(extensions.windowFunctions(), typeFactory),
             TypeConverter.DEFAULT);
-    return (Expression.ScalarFunctionInvocation) rex.accept(converter);
+    return rex.accept(converter);
   }
 
   @Test
@@ -274,18 +280,198 @@ class IntegerArithmeticOptionsTest extends PlanTestBase {
   }
 
   @Test
-  void zeroDivisionAndModulusRejectNullAndAcceptErrorFallback() {
-    for (String name : List.of("divide", "modulus")) {
-      String optionName = name.equals("divide") ? "on_division_by_zero" : "on_domain_error";
-      assertThrows(
-          UnsupportedOperationException.class,
-          () ->
-              invocation(name, 32, 1, 0, List.of(option(optionName, "NULL")))
-                  .accept(toRex, Context.newContext()));
+  void zeroDivisionRejectsNullAndAcceptsErrorFallback() {
+    assertThrows(
+        UnsupportedOperationException.class,
+        () ->
+            invocation("divide", 32, 1, 0, List.of(option("on_division_by_zero", "NULL")))
+                .accept(toRex, Context.newContext()));
+    RexNode rex =
+        invocation("divide", 32, 1, 0, List.of(option("on_division_by_zero", "NULL", "ERROR")))
+            .accept(toRex, Context.newContext());
+    assertTrue(execute(rex).startsWith("ERROR=ArithmeticException"));
+  }
+
+  @Test
+  void modulusWithErrorOnDomainErrorRaisesForAZeroDivisor() {
+    for (List<String> preferences : List.of(List.of("ERROR"), List.of("ERROR", "NULL"))) {
       RexNode rex =
-          invocation(name, 32, 1, 0, List.of(option(optionName, "NULL", "ERROR")))
+          invocation(
+                  "modulus",
+                  32,
+                  1,
+                  0,
+                  List.of(
+                      FunctionOption.builder().name("on_domain_error").values(preferences).build()))
               .accept(toRex, Context.newContext());
+      assertEquals(SqlStdOperatorTable.MOD, ((RexCall) rex).getOperator());
       assertTrue(execute(rex).startsWith("ERROR=ArithmeticException"));
+      assertTrue(export(rex).options().contains(option("on_domain_error", "ERROR")));
+    }
+  }
+
+  @Test
+  void modulusWithNullOnDomainErrorIsNullForAZeroDivisor() throws Exception {
+    for (int width : List.of(8, 16, 32, 64)) {
+      long min = width == 64 ? Long.MIN_VALUE : -(1L << (width - 1));
+      for (List<FunctionOption> options :
+          List.of(
+              List.of(option("on_domain_error", "NULL")),
+              List.of(option("on_domain_error", "NULL", "ERROR")),
+              List.of(
+                  option("division_type", "TRUNCATE"),
+                  option("overflow", "ERROR"),
+                  option("on_domain_error", "NULL")))) {
+        Type type = nullableType(width);
+        Expression.ScalarFunctionInvocation modulus =
+            sb.scalarFn(
+                DefaultExtensionCatalog.FUNCTIONS_ARITHMETIC,
+                "modulus:i" + width + "_i" + width,
+                type,
+                List.of(
+                    FieldReference.newRootStructReference(0, type),
+                    FieldReference.newRootStructReference(1, type)),
+                options);
+        String label = width + " " + options;
+        RexNode rex = modulus.accept(toRex, Context.newContext());
+        assertNullOnZeroMod(rex, label);
+        assertEquals(TypeConverter.DEFAULT.toCalcite(typeFactory, type), rex.getType(), label);
+        assertNull(evaluate(rex, width, 5L, 0L), label);
+        assertEquals(1L, evaluate(rex, width, 7L, 3L), label);
+        assertEquals(-1L, evaluate(rex, width, -7L, 3L), label);
+        assertEquals(1L, evaluate(rex, width, 7L, -3L), label);
+        assertEquals(0L, evaluate(rex, width, min, -1L), label);
+        assertNull(evaluate(rex, width, null, 3L), label);
+        assertNull(evaluate(rex, width, 5L, null), label);
+
+        // The expansion is not matched back: it exports as an if-then whose modulus keeps
+        // on_domain_error ERROR behind the zero-divisor guard, and converts back to the same
+        // expression.
+        Expression.IfThen exported = (Expression.IfThen) exportExpression(rex);
+        assertEquals(1, exported.ifClauses().size(), label);
+        Expression.IfClause clause = exported.ifClauses().get(0);
+        Expression.ScalarFunctionInvocation condition =
+            (Expression.ScalarFunctionInvocation) clause.condition();
+        assertEquals("equal", condition.declaration().name(), label);
+        assertEquals(
+            FieldReference.newRootStructReference(1, type), condition.arguments().get(0), label);
+        assertTrue(clause.then() instanceof Expression.NullLiteral, label);
+        Expression.ScalarFunctionInvocation remainder =
+            (Expression.ScalarFunctionInvocation) exported.elseClause();
+        assertEquals("modulus:i" + width + "_i" + width, remainder.declaration().key(), label);
+        assertTrue(remainder.options().contains(option("on_domain_error", "ERROR")), label);
+        assertTrue(remainder.options().contains(option("division_type", "TRUNCATE")), label);
+        RexNode reimported = exported.accept(toRex, Context.newContext());
+        assertNullOnZeroMod(reimported, label);
+        assertNull(evaluate(reimported, width, 5L, 0L), label);
+        assertEquals(-1L, evaluate(reimported, width, -7L, 3L), label);
+      }
+    }
+  }
+
+  @Test
+  void modulusWithNullOnDomainErrorHasANullableResultForRequiredOperands() throws Exception {
+    // MIRROR nullability declares a required result for required operands, but the result of a
+    // zero divisor is null.
+    for (int width : List.of(8, 16, 32, 64)) {
+      for (long divisor : List.of(0L, 3L)) {
+        RexNode rex =
+            invocation("modulus", width, 5, divisor, List.of(option("on_domain_error", "NULL")))
+                .accept(toRex, Context.newContext());
+        assertNullOnZeroMod(rex, width + " " + divisor);
+        assertEquals(
+            TypeConverter.DEFAULT.toCalcite(typeFactory, nullableType(width)), rex.getType());
+        assertEquals(divisor == 0 ? null : 2L, evaluate(rex, width, null, null));
+      }
+    }
+  }
+
+  @Test
+  void modulusWithNullOnDomainErrorKeepsRejectingFloorDivision() {
+    assertThrows(
+        UnsupportedOperationException.class,
+        () ->
+            invocation(
+                    "modulus",
+                    32,
+                    -5,
+                    3,
+                    List.of(option("on_domain_error", "NULL"), option("division_type", "FLOOR")))
+                .accept(toRex, Context.newContext()));
+  }
+
+  private Type nullableType(int width) {
+    return width == 8 ? N.I8 : width == 16 ? N.I16 : width == 32 ? N.I32 : N.I64;
+  }
+
+  private static void assertNullOnZeroMod(RexNode rex, String label) {
+    RexCall call = (RexCall) rex;
+    assertEquals(SqlStdOperatorTable.CASE, call.getOperator(), label);
+    assertEquals(3, call.getOperands().size(), label);
+    RexCall remainder = (RexCall) call.getOperands().get(2);
+    assertEquals(SqlStdOperatorTable.MOD, remainder.getOperator(), label);
+    RexNode divisor = remainder.getOperands().get(1);
+    RexCall zeroDivisor = (RexCall) call.getOperands().get(0);
+    assertEquals(SqlStdOperatorTable.EQUALS, zeroDivisor.getOperator(), label);
+    assertEquals(divisor, zeroDivisor.getOperands().get(0), label);
+    RexLiteral zero = (RexLiteral) zeroDivisor.getOperands().get(1);
+    assertEquals(0L, zero.getValueAs(Long.class), label);
+    assertEquals(divisor.getType().getSqlTypeName(), zero.getType().getSqlTypeName(), label);
+    assertTrue(RexLiteral.isNullLiteral(call.getOperands().get(1)), label);
+  }
+
+  /** Evaluates {@code rex} over one row whose two columns hold {@code x} and {@code y}. */
+  private Long evaluate(RexNode rex, int width, Long x, Long y) throws Exception {
+    RelDataType type = TypeConverter.DEFAULT.toCalcite(typeFactory, nullableType(width));
+    CalciteSchema schema = CalciteSchema.createRootSchema(false);
+    schema.add("inputs", new ValueTable(type, narrow(width, x), narrow(width, y)));
+    RelNode scan = converterProvider.getRelBuilder(schema).scan("inputs").build();
+    RelNode project = LogicalProject.create(scan, List.of(), List.of(rex), List.of("result"));
+    try (PreparedStatement statement = RelRunners.run(project);
+        ResultSet result = statement.executeQuery()) {
+      if (!result.next()) {
+        throw new IllegalStateException("No result row");
+      }
+      long value = result.getLong(1);
+      return result.wasNull() ? null : value;
+    }
+  }
+
+  private static Object narrow(int width, Long value) {
+    if (value == null) {
+      return null;
+    }
+    switch (width) {
+      case 8:
+        return value.byteValue();
+      case 16:
+        return value.shortValue();
+      case 32:
+        return value.intValue();
+      default:
+        return value;
+    }
+  }
+
+  private static class ValueTable extends AbstractTable implements ScannableTable {
+    private final RelDataType type;
+    private final Object x;
+    private final Object y;
+
+    private ValueTable(RelDataType type, Object x, Object y) {
+      this.type = type;
+      this.x = x;
+      this.y = y;
+    }
+
+    @Override
+    public RelDataType getRowType(RelDataTypeFactory factory) {
+      return factory.builder().add("x", type).add("y", type).build();
+    }
+
+    @Override
+    public Enumerable<Object[]> scan(DataContext context) {
+      return Linq4j.asEnumerable(new Object[][] {{x, y}});
     }
   }
 

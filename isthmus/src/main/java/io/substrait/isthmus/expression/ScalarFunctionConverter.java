@@ -89,6 +89,7 @@ public class ScalarFunctionConverter
             new ConcatFunctionMapper(functions),
             new TrimFunctionMapper(functions),
             new SqrtFunctionMapper(functions, typeFactory),
+            new NullOnZeroModFunctionMapper(),
             new ExtractDateFunctionMapper(functions),
             new PositionFunctionMapper(functions),
             new StrptimeDateFunctionMapper(functions),

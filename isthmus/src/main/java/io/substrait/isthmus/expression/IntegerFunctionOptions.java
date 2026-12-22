@@ -9,12 +9,30 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.apache.calcite.rex.RexCall;
+import org.apache.calcite.sql.SqlBasicFunction;
+import org.apache.calcite.sql.SqlFunction;
+import org.apache.calcite.sql.SqlFunctionCategory;
 import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
+import org.apache.calcite.sql.type.OperandTypes;
+import org.apache.calcite.sql.type.ReturnTypes;
 import org.apache.calcite.sql.type.SqlTypeName;
+import org.apache.calcite.sql.type.SqlTypeTransforms;
 
 /** Signed integer arithmetic options supported by Calcite. */
 final class IntegerFunctionOptions implements ScalarFunctionOptionPolicy {
+  /**
+   * Selected for integer {@code modulus} with {@code on_domain_error} {@code NULL}. Calcite's
+   * {@code MOD} raises for a zero divisor, so {@link NullOnZeroModFunctionMapper} converts the call
+   * to an executable expression that is null for a zero divisor.
+   */
+  static final SqlFunction NULL_ON_ZERO_MOD =
+      SqlBasicFunction.create(
+          "NULL_ON_ZERO_MOD",
+          ReturnTypes.ARG1.andThen(SqlTypeTransforms.FORCE_NULLABLE),
+          OperandTypes.EXACT_NUMERIC_EXACT_NUMERIC,
+          SqlFunctionCategory.NUMERIC);
+
   @Override
   public SqlOperator signatureOperator(RexCall call) {
     return integerCall(call) ? unchecked(call.getOperator()) : call.getOperator();
@@ -130,10 +148,12 @@ final class IntegerFunctionOptions implements ScalarFunctionOptionPolicy {
       List<String> supported;
       if (name.equals("overflow")) {
         supported = binding.narrow ? List.of("ERROR") : List.of("SILENT", "ERROR");
-      } else if ((binding.divide
-              && (name.equals("on_domain_error") || name.equals("on_division_by_zero")))
-          || (binding.modulus && name.equals("on_domain_error"))) {
+      } else if (binding.divide
+          && (name.equals("on_domain_error") || name.equals("on_division_by_zero"))) {
         supported = List.of("ERROR");
+      } else if (binding.modulus && name.equals("on_domain_error")) {
+        // For integers the only domain error is a zero divisor.
+        supported = List.of("NULL", "ERROR");
       } else if (binding.modulus && name.equals("division_type")) {
         supported = List.of("TRUNCATE");
       } else {
@@ -155,6 +175,10 @@ final class IntegerFunctionOptions implements ScalarFunctionOptionPolicy {
       if (previous != null && !previous.equals(value)) {
         throw new UnsupportedOperationException("Conflicting integer arithmetic option: " + name);
       }
+    }
+    if (binding.modulus) {
+      // MOD cannot overflow: MIN_VALUE % -1 is 0. Only a zero divisor needs another operator.
+      return "NULL".equals(selected.get("on_domain_error")) ? NULL_ON_ZERO_MOD : operator;
     }
     String overflow = selected.get("overflow");
     if (overflow == null) {
