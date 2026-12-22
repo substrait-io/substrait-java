@@ -86,6 +86,22 @@ public class FunctionMappings {
           "REVERSE", ReturnTypes.ARG0_NULLABLE, OperandTypes.CHARACTER, SqlFunctionCategory.STRING);
 
   /**
+   * The {@code IS_FINITE(value)} function, the target of the Substrait {@code is_finite} function.
+   * Calcite provides {@link SqlLibraryOperators#IS_INF} and {@link SqlLibraryOperators#IS_NAN} but
+   * no finiteness test, so Isthmus defines one.
+   *
+   * <p>Calcite's Enumerable convention cannot execute this operator because it has no {@code
+   * RexImpTable} implementor. A Substrait {@code is_finite} call therefore converts to the
+   * executable {@code NOT IS_INF(value) AND NOT IS_NAN(value)} instead.
+   */
+  public static final SqlFunction IS_FINITE =
+      SqlBasicFunction.create(
+          "IS_FINITE",
+          ReturnTypes.BOOLEAN_NULLABLE,
+          OperandTypes.family(SqlTypeFamily.APPROXIMATE_NUMERIC),
+          SqlFunctionCategory.NUMERIC);
+
+  /**
    * The Substrait datetime subtraction function.
    *
    * <p>Calcite's datetime subtraction operators either infer their return type from a third
@@ -152,6 +168,10 @@ public class FunctionMappings {
               s(SqlStdOperatorTable.BETWEEN),
               s(SqlStdOperatorTable.IS_NOT_DISTINCT_FROM, "is_not_distinct_from"),
               s(SqlStdOperatorTable.COALESCE, "coalesce"),
+              s(SqlStdOperatorTable.NULLIF, "nullif"),
+              s(SqlLibraryOperators.IS_NAN, "is_nan"),
+              s(SqlLibraryOperators.IS_INF, "is_infinite"),
+              s(IS_FINITE, "is_finite"),
               s(SqlStdOperatorTable.TRIM, "trim"),
               s(SqlStdOperatorTable.TRIM, "ltrim"),
               s(SqlStdOperatorTable.TRIM, "rtrim"),

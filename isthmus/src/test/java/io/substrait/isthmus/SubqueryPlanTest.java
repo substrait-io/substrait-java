@@ -467,7 +467,9 @@ class SubqueryPlanTest extends PlanTestBase {
     RexNode subQuery = RexSubQuery.scalar(builder.values(new String[] {"a"}, 1).build());
     RexNode call =
         rexBuilder.makeCall(
-            subQuery.getType(), SqlStdOperatorTable.NULLIF, java.util.List.of(subQuery, subQuery));
+            subQuery.getType(),
+            SqlStdOperatorTable.TRUNCATE,
+            java.util.List.of(subQuery, subQuery));
 
     IllegalArgumentException reported =
         assertThrows(
