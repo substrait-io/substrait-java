@@ -17,6 +17,7 @@ import io.substrait.isthmus.expression.FunctionMappings;
 import io.substrait.isthmus.expression.RexExpressionConverter;
 import io.substrait.isthmus.expression.ScalarFunctionConverter;
 import io.substrait.isthmus.expression.WindowFunctionConverter;
+import io.substrait.isthmus.sql.SubstraitSqlDialect;
 import io.substrait.type.Type;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,8 +30,10 @@ import org.apache.calcite.rex.RexLiteral;
 import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.fun.SqlLibraryOperators;
+import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 class StringFunctionOptionsTest extends PlanTestBase {
@@ -105,12 +108,7 @@ class StringFunctionOptionsTest extends PlanTestBase {
             "CASE_INSENSITIVE",
             "0"),
         new Case(
-            "substring",
-            "substring(a,-1,4)",
-            "negative_start",
-            "LEFT_OF_BEGINNING",
-            "WRAP_FROM_END",
-            "ab"),
+            "substring", "substring(a,-1,4)", "negative_start", "LEFT_OF_BEGINNING", "ERROR", "ab"),
         new Case("lower", "lower(a)", "char_set", "UTF8", "ASCII_ONLY", "école"),
         new Case("upper", "upper(a)", "char_set", "UTF8", "ASCII_ONLY", "ÉCOLE"));
   }
@@ -197,6 +195,79 @@ class StringFunctionOptionsTest extends PlanTestBase {
                 ? literal.getValueAs(Boolean.class).toString()
                 : literal.getValueAs(String.class);
     assertEquals(c.expected, result);
+  }
+
+  private static FunctionOption negativeStart(String... values) {
+    return FunctionOption.builder().name("negative_start").addValues(values).build();
+  }
+
+  private Expression.ScalarFunctionInvocation substring(
+      List<FunctionOption> options, Integer... startAndLength) {
+    List<FunctionArg> args = new ArrayList<>();
+    args.add(ExpressionCreator.string(false, "abcdefg"));
+    for (Integer argument : startAndLength) {
+      args.add(ExpressionCreator.i32(false, argument));
+    }
+    String key = startAndLength.length == 1 ? "substring:str_i32" : "substring:str_i32_i32";
+    return Expression.ScalarFunctionInvocation.builder()
+        .from(sb.scalarFn(DefaultExtensionCatalog.FUNCTIONS_STRING, key, R.STRING, args, List.of()))
+        .options(options)
+        .build();
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "WRAP_FROM_END|WRAP_FROM_END",
+        "WRAP_FROM_END,LEFT_OF_BEGINNING|WRAP_FROM_END",
+        "ERROR,WRAP_FROM_END,LEFT_OF_BEGINNING|WRAP_FROM_END",
+        "LEFT_OF_BEGINNING,WRAP_FROM_END|LEFT_OF_BEGINNING"
+      })
+  void substringSelectsTheFirstSupportedNegativeStart(String preferences, String selected) {
+    RexNode rex =
+        substring(List.of(negativeStart(preferences.split(","))), -1, 2)
+            .accept(toRex, Context.newContext());
+    assertEquals(
+        selected.equals("WRAP_FROM_END")
+            ? SqlLibraryOperators.SUBSTR_BIG_QUERY
+            : SqlStdOperatorTable.SUBSTRING,
+        assertInstanceOf(RexCall.class, rex).getOperator());
+    Expression.ScalarFunctionInvocation back =
+        assertInstanceOf(Expression.ScalarFunctionInvocation.class, rex.accept(fromRex));
+    assertEquals(List.of(negativeStart(selected)), back.options());
+  }
+
+  @Test
+  void substringWithoutALengthWrapsFromEnd() {
+    Expression.ScalarFunctionInvocation original =
+        substring(List.of(negativeStart("WRAP_FROM_END")), -3);
+    RexNode rex = original.accept(toRex, Context.newContext());
+    RexCall call = assertInstanceOf(RexCall.class, rex);
+    assertEquals(SqlLibraryOperators.SUBSTR_BIG_QUERY, call.getOperator());
+    assertEquals(2, call.getOperands().size());
+    assertEquals(original, rex.accept(fromRex));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"-1, 2, g", "-2, 1, f", "-3, 5, efg", "2, 3, bcd"})
+  void wrapFromEndCountsANegativeStartFromTheEnd(int start, int length, String expected)
+      throws Exception {
+    RexNode imported =
+        substring(List.of(negativeStart("WRAP_FROM_END")), start, length)
+            .accept(toRex, Context.newContext());
+    // Calcite gives SUBSTR its BigQuery semantics while converting SQL to a rel tree, so evaluate
+    // the SQL that the imported call renders.
+    String sql =
+        SubstraitSqlDialect.toSql(builder.values(new String[] {"x"}, 0).project(imported).build())
+            .getSql();
+    RexNode evaluated =
+        firstExpression(sql, "CREATE TABLE strings (a VARCHAR)")
+            .accept(toRex, Context.newContext());
+    List<RexNode> reduced = new ArrayList<>();
+    new RexExecutorImpl(DataContexts.EMPTY).reduce(creator.rex(), List.of(evaluated), reduced);
+    assertEquals(
+        expected, assertInstanceOf(RexLiteral.class, reduced.get(0)).getValueAs(String.class));
   }
 
   @ParameterizedTest
