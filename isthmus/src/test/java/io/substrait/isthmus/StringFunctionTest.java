@@ -12,6 +12,7 @@ import io.substrait.expression.ExpressionCreator;
 import io.substrait.expression.FunctionArg;
 import io.substrait.expression.FunctionOption;
 import io.substrait.extension.DefaultExtensionCatalog;
+import io.substrait.extension.SimpleExtension;
 import io.substrait.isthmus.SubstraitRelNodeConverter.Context;
 import io.substrait.isthmus.expression.CallConverters;
 import io.substrait.isthmus.expression.ExpressionRexConverter;
@@ -31,6 +32,7 @@ import java.util.stream.Stream;
 import org.apache.calcite.DataContexts;
 import org.apache.calcite.prepare.CalciteCatalogReader;
 import org.apache.calcite.rel.logical.LogicalProject;
+import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rex.RexBuilder;
 import org.apache.calcite.rex.RexCall;
 import org.apache.calcite.rex.RexExecutorImpl;
@@ -39,6 +41,7 @@ import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.fun.SqlLibraryOperators;
 import org.apache.calcite.sql.parser.SqlParseException;
+import org.apache.calcite.sql.type.SqlTypeName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -463,6 +466,50 @@ final class StringFunctionTest extends PlanTestBase {
         SqlLibraryOperators.REGEXP_REPLACE_5,
         assertInstanceOf(RexCall.class, regexpReplace.accept(toRex, Context.newContext()))
             .getOperator());
+  }
+
+  /** A regexp_replace declared after the standard one takes precedence, as for other functions. */
+  @Test
+  void calciteRegexpReplaceExportsALaterCustomDeclaration() {
+    String urn = "extension:test:custom_regexp";
+    List<SimpleExtension.ScalarFunctionVariant> functions =
+        new ArrayList<>(extensions.scalarFunctions());
+    functions.addAll(
+        SimpleExtension.load(
+                String.join(
+                    "\n",
+                    "%YAML 1.2",
+                    "---",
+                    "urn: " + urn,
+                    "scalar_functions:",
+                    "  - name: regexp_replace",
+                    "    impls:",
+                    "      - args:",
+                    "          - { name: input, value: string }",
+                    "          - { name: pattern, value: string }",
+                    "          - { name: replacement, value: string }",
+                    "        return: string"))
+            .scalarFunctions());
+    ScalarFunctionConverter custom = new ScalarFunctionConverter(functions, typeFactory);
+    RexExpressionConverter customFromRex =
+        new RexExpressionConverter(
+            null,
+            Stream.concat(
+                    CallConverters.defaults(TypeConverter.DEFAULT).stream(), Stream.of(custom))
+                .toList(),
+            window,
+            TypeConverter.DEFAULT);
+    RexBuilder rex = creator.rex();
+    RelDataType varchar = typeFactory.createSqlType(SqlTypeName.VARCHAR);
+    RexNode call =
+        rex.makeCall(
+            SqlLibraryOperators.REGEXP_REPLACE_3,
+            rex.makeInputRef(varchar, 0),
+            rex.makeInputRef(varchar, 1),
+            rex.makeInputRef(varchar, 2));
+    Expression.ScalarFunctionInvocation exported =
+        assertInstanceOf(Expression.ScalarFunctionInvocation.class, call.accept(customFromRex));
+    assertEquals(urn, exported.declaration().urn());
   }
 
   /**

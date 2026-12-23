@@ -2,7 +2,6 @@ package io.substrait.isthmus.expression;
 
 import io.substrait.expression.Expression;
 import io.substrait.expression.FunctionArg;
-import io.substrait.extension.DefaultExtensionCatalog;
 import io.substrait.extension.SimpleExtension.ScalarFunctionVariant;
 import java.util.List;
 import java.util.Optional;
@@ -41,10 +40,7 @@ final class RegexpReplaceFunctionMapper implements ScalarFunctionMapper {
     rexBuilder = new RexBuilder(typeFactory);
     regexpReplaceFunctions =
         functions.stream()
-            .filter(
-                f ->
-                    regexpReplaceFunctionName.equals(f.name())
-                        && DefaultExtensionCatalog.FUNCTIONS_STRING.equals(f.urn()))
+            .filter(f -> regexpReplaceFunctionName.equals(f.name()))
             .collect(Collectors.toUnmodifiableList());
   }
 
