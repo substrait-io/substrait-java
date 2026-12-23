@@ -3,6 +3,7 @@ package io.substrait.isthmus;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -462,7 +463,7 @@ final class StringFunctionTest extends PlanTestBase {
         List.of(ExpressionCreator.i64(false, 2), ExpressionCreator.i64(false, 1)),
         regexpReplace.arguments().subList(3, 5));
     assertEquals(REGEXP_DEFAULTS, regexpReplace.options());
-    assertEquals(
+    assertSame(
         SqlLibraryOperators.REGEXP_REPLACE_5,
         assertInstanceOf(RexCall.class, regexpReplace.accept(toRex, Context.newContext()))
             .getOperator());
@@ -570,7 +571,7 @@ final class StringFunctionTest extends PlanTestBase {
         assertInstanceOf(LogicalProject.class, substraitToCalcite.convert(project));
     SqlOperator operator =
         assertInstanceOf(RexCall.class, calcite.getProjects().get(0)).getOperator();
-    assertEquals(
+    assertSame(
         arity == 3 ? SqlLibraryOperators.REGEXP_REPLACE_3 : SqlLibraryOperators.REGEXP_REPLACE_5,
         operator);
     assertFullRoundTrip(project);

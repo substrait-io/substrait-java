@@ -2,6 +2,7 @@ package io.substrait.isthmus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -403,7 +404,7 @@ class StringFunctionOptionsTest extends PlanTestBase {
           FunctionOption.builder().name(name).addValues(unsupported, supported).build();
       RexNode rex =
           regexpReplace(arity, input, pattern, List.of(option)).accept(toRex, Context.newContext());
-      assertEquals(
+      assertSame(
           arity == 3 ? SqlLibraryOperators.REGEXP_REPLACE_3 : SqlLibraryOperators.REGEXP_REPLACE_5,
           assertInstanceOf(RexCall.class, rex).getOperator());
       assertEquals(expected, evaluate(rex));
