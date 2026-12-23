@@ -99,6 +99,22 @@ public class FunctionMappings {
    */
   public static final SqlFunction DATETIME_SUBTRACT = new DatetimeSubtractionFunction();
 
+  /**
+   * The Substrait {@code add_intervals} function, which adds two intervals of the same kind.
+   *
+   * <p>Calcite adds intervals with {@link SqlStdOperatorTable#PLUS}, which is already bound to
+   * Substrait's {@code add}. This distinct operator carries the reverse binding: an {@code
+   * add_intervals} call is converted to an executable {@code PLUS} call, and a {@code PLUS} call
+   * whose operands are both intervals is converted to {@code add_intervals}. It is also registered
+   * for SQL, so that {@code ADD_INTERVALS(x, y)} converts to {@code add_intervals}.
+   */
+  public static final SqlFunction ADD_INTERVALS =
+      SqlBasicFunction.create(
+          "ADD_INTERVALS",
+          ReturnTypes.LEAST_RESTRICTIVE,
+          OperandTypes.INTERVAL_SAME_SAME,
+          SqlFunctionCategory.TIMEDATE);
+
   /** Scalar function mappings. */
   public static final ImmutableList<Sig> SCALAR_SIGS =
       ImmutableList.<Sig>builder()
@@ -136,6 +152,7 @@ public class FunctionMappings {
               s(SqlStdOperatorTable.NOT_EQUALS, "not_equal"),
               s(DATETIME_SUBTRACT, "subtract"),
               s(SqlStdOperatorTable.DATETIME_PLUS, "add"),
+              s(ADD_INTERVALS, "add_intervals"),
               s(SqlStdOperatorTable.EXTRACT, "extract"),
               s(SqlStdOperatorTable.CEIL, "ceil"),
               s(SqlStdOperatorTable.FLOOR, "floor"),

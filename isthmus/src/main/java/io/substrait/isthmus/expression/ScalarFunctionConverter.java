@@ -86,6 +86,7 @@ public class ScalarFunctionConverter
     mappers =
         List.of(
             new DatetimeSubtractionFunctionMapper(functions),
+            new AddIntervalsFunctionMapper(functions),
             new ConcatFunctionMapper(functions),
             new TrimFunctionMapper(functions),
             new SqrtFunctionMapper(functions, typeFactory),
