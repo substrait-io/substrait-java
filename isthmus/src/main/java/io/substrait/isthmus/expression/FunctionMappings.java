@@ -105,7 +105,8 @@ public class FunctionMappings {
    * <p>Calcite adds intervals with {@link SqlStdOperatorTable#PLUS}, which is already bound to
    * Substrait's {@code add}. This distinct operator carries the reverse binding: an {@code
    * add_intervals} call is converted to an executable {@code PLUS} call, and a {@code PLUS} call
-   * whose operands are both intervals is converted to {@code add_intervals}.
+   * whose operands are both intervals is converted to {@code add_intervals}. It is also registered
+   * for SQL, so that {@code ADD_INTERVALS(x, y)} converts to {@code add_intervals}.
    */
   public static final SqlFunction ADD_INTERVALS =
       SqlBasicFunction.create(

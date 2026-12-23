@@ -15,6 +15,7 @@ import io.substrait.isthmus.expression.RexExpressionConverter;
 import io.substrait.isthmus.expression.ScalarFunctionConverter;
 import io.substrait.isthmus.expression.WindowFunctionConverter;
 import io.substrait.isthmus.sql.SubstraitCreateStatementParser;
+import io.substrait.plan.Plan;
 import io.substrait.relation.NamedScan;
 import io.substrait.relation.Project;
 import io.substrait.type.Type;
@@ -295,5 +296,36 @@ class DateIntervalArithmeticTest extends PlanTestBase {
       assertEquals(Duration.ofDays(1).plusHours(10).toMillis(), result.getLong(1));
       assertEquals(14, result.getInt(2));
     }
+  }
+
+  static Stream<ConverterProvider> sqlFunctionProviders() {
+    return Stream.of(
+        new ConverterProvider(),
+        new DynamicConverterProvider(ConverterProvider.builder()),
+        new AutomaticDynamicFunctionMappingConverterProvider(ConverterProvider.builder()));
+  }
+
+  @ParameterizedTest
+  @MethodSource("sqlFunctionProviders")
+  void sqlAddIntervalsFunctionConvertsToAddIntervals(ConverterProvider provider) throws Exception {
+    Plan plan =
+        new SqlToSubstrait(provider)
+            .convert(
+                "SELECT add_intervals(INTERVAL '1' DAY, INTERVAL '2' HOUR) FROM events",
+                SubstraitCreateStatementParser.processCreateStatementsToCatalog(
+                    "CREATE TABLE events (d DATE)"));
+    Project project = assertInstanceOf(Project.class, plan.getRoots().get(0).getInput());
+    Expression.ScalarFunctionInvocation call =
+        assertInstanceOf(
+            Expression.ScalarFunctionInvocation.class, project.getExpressions().get(0));
+    assertEquals("add_intervals:iday_iday", call.declaration().key());
+    assertEquals(DefaultExtensionCatalog.FUNCTIONS_DATETIME, call.declaration().urn());
+  }
+
+  @Test
+  void sqlAddIntervalsFunctionRoundTrips() throws Exception {
+    assertFullRoundTrip(
+        "SELECT add_intervals(INTERVAL '1' YEAR, INTERVAL '2' MONTH) FROM events",
+        "CREATE TABLE events (d DATE)");
   }
 }
