@@ -236,8 +236,25 @@ class AggregationFunctionsTest extends PlanTestBase {
   @ParameterizedTest
   @ValueSource(strings = {"bool_and", "bool_or"})
   void windowedBooleanAggregateRoundTrip(String function) throws SqlParseException {
-    assertFullRoundTrip(
-        String.format("SELECT k, %s(b) OVER (PARTITION BY k) FROM t", function), BOOLEAN_TABLE);
+    String query =
+        String.format(
+            "SELECT k, %1$s(b) OVER (PARTITION BY k), %1$s(nb) OVER (PARTITION BY k) FROM t",
+            function);
+
+    Plan plan =
+        toSubstraitPlan(
+            query, SubstraitCreateStatementParser.processCreateStatementsToCatalog(BOOLEAN_TABLE));
+    Project project = assertInstanceOf(Project.class, plan.getRoots().get(0).getInput());
+    List<Expression.WindowFunctionInvocation> windows =
+        project.getExpressions().stream()
+            .filter(Expression.WindowFunctionInvocation.class::isInstance)
+            .map(Expression.WindowFunctionInvocation.class::cast)
+            .collect(Collectors.toList());
+    assertEquals(
+        List.of(function, function),
+        windows.stream().map(window -> window.declaration().name()).collect(Collectors.toList()));
+
+    assertFullRoundTrip(query, BOOLEAN_TABLE);
   }
 
   static Stream<Arguments> substraitBooleanAggregates() {
