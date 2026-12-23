@@ -2,7 +2,6 @@ package io.substrait.isthmus.expression;
 
 import io.substrait.expression.Expression;
 import io.substrait.expression.FunctionArg;
-import io.substrait.extension.DefaultExtensionCatalog;
 import io.substrait.extension.SimpleExtension.ScalarFunctionVariant;
 import java.util.List;
 import java.util.Optional;
@@ -29,19 +28,18 @@ final class BetweenFunctionMapper implements ScalarFunctionMapper {
   private final List<ScalarFunctionVariant> betweenFunctions;
 
   BetweenFunctionMapper(List<ScalarFunctionVariant> functions) {
+    // Every declaration the default lookup could bind under the name, whatever its extension.
     betweenFunctions =
         functions.stream()
-            .filter(
-                f ->
-                    BETWEEN_FUNCTION_NAME.equals(f.name())
-                        && DefaultExtensionCatalog.FUNCTIONS_COMPARISON.equals(f.urn()))
+            .filter(f -> BETWEEN_FUNCTION_NAME.equals(f.name()))
             .collect(Collectors.toUnmodifiableList());
   }
 
   @Override
   public Optional<SubstraitFunctionMapping> toSubstrait(RexCall call) {
     // Calcite's operator equality compares only class, name and kind, so SYMMETRIC_BETWEEN equals
-    // BETWEEN, and the default lookup would export it as the asymmetric Substrait between.
+    // BETWEEN, and the default lookup would export it as the asymmetric Substrait between. Without
+    // a between declaration the default lookup has nothing to bind it to.
     if (call.getOperator() == SqlStdOperatorTable.BETWEEN
         || !SqlStdOperatorTable.BETWEEN.equals(call.getOperator())
         || betweenFunctions.isEmpty()) {
@@ -59,8 +57,12 @@ final class BetweenFunctionMapper implements ScalarFunctionMapper {
       List<RexNode> arguments,
       RelDataType returnType,
       RexBuilder rexBuilder) {
-    if (operator != SqlStdOperatorTable.BETWEEN || arguments.size() != 3) {
+    if (operator != SqlStdOperatorTable.BETWEEN) {
       return Optional.empty();
+    }
+    if (arguments.size() != 3) {
+      throw new IllegalArgumentException(
+          "between requires 3 arguments but has " + arguments.size());
     }
     RexNode value = arguments.get(0);
     RexNode low =

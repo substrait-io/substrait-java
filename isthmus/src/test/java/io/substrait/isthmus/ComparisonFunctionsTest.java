@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import io.substrait.expression.Expression;
 import io.substrait.expression.ExpressionCreator;
 import io.substrait.extension.DefaultExtensionCatalog;
+import io.substrait.extension.SimpleExtension;
 import io.substrait.isthmus.SubstraitRelNodeConverter.Context;
 import io.substrait.isthmus.expression.CallConverters;
 import io.substrait.isthmus.expression.ExpressionRexConverter;
@@ -123,6 +124,58 @@ class ComparisonFunctionsTest extends PlanTestBase {
             rex.makeExactLiteral(BigDecimal.valueOf(127)),
             rex.makeExactLiteral(BigDecimal.ZERO));
     assertThrows(IllegalArgumentException.class, () -> call.accept(fromRex));
+  }
+
+  /**
+   * SYMMETRIC_BETWEEN is rejected whatever the catalog holds, including a catalog whose only
+   * between is not the comparison extension's.
+   */
+  @Test
+  void calciteSymmetricBetweenIsNotConvertedToOtherBetween() {
+    SimpleExtension.ExtensionCollection otherBetween =
+        SimpleExtension.load(
+            String.join(
+                "\n",
+                "%YAML 1.2",
+                "---",
+                "urn: extension:test:other_between",
+                "scalar_functions:",
+                "  - name: between",
+                "    impls:",
+                "      - args:",
+                "          - {name: x, value: any1}",
+                "          - {name: low, value: any1}",
+                "          - {name: high, value: any1}",
+                "        return: boolean"));
+    ScalarFunctionConverter otherScalarFnConverter =
+        new ScalarFunctionConverter(otherBetween.scalarFunctions(), typeFactory);
+    RexExpressionConverter otherFromRex =
+        new RexExpressionConverter(
+            null,
+            List.of(otherScalarFnConverter),
+            new WindowFunctionConverter(otherBetween.windowFunctions(), typeFactory),
+            TypeConverter.DEFAULT);
+    RexBuilder rex = creator.rex();
+    RexNode call =
+        rex.makeCall(
+            SqlStdOperatorTable.SYMMETRIC_BETWEEN,
+            rex.makeExactLiteral(BigDecimal.valueOf(5)),
+            rex.makeExactLiteral(BigDecimal.valueOf(127)),
+            rex.makeExactLiteral(BigDecimal.ZERO));
+    assertThrows(IllegalArgumentException.class, () -> call.accept(otherFromRex));
+  }
+
+  @Test
+  void betweenWithoutThreeArgumentsIsRejected() {
+    Expression.ScalarFunctionInvocation twoArguments =
+        sb.scalarFn(
+            DefaultExtensionCatalog.FUNCTIONS_COMPARISON,
+            "between:any_any_any",
+            TypeCreator.REQUIRED.BOOLEAN,
+            i32(5),
+            i32(0));
+    assertThrows(
+        IllegalArgumentException.class, () -> twoArguments.accept(toRex, Context.newContext()));
   }
 
   /** Expected results follow the spec: {@code and(gte(expression, low), lte(expression, high))}. */
