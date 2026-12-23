@@ -80,7 +80,7 @@ public class CallConverters {
             if (UnsignedIntegerLiterals.isUnsignedType(type)
                 && SqlTypeUtil.isExactNumeric(literal.getType())
                 && UnsignedIntegerLiterals.valueIn(
-                        literal.getValueAs(BigDecimal.class), call.getType().getSqlTypeName())
+                        literal.getValueAs(BigDecimal.class), type, call.getType().getSqlTypeName())
                     != null) {
               return literalConverter.convert(literal, call.getType());
             }

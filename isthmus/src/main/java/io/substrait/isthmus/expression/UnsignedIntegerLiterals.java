@@ -23,6 +23,25 @@ final class UnsignedIntegerLiterals {
         && DefaultExtensionCatalog.UNSIGNED_INTEGERS.equals(((Type.UserDefined) type).urn());
   }
 
+  /** Returns the width in bits of an {@code unsigned_integers} type, or 0 for any other type. */
+  private static int bits(Type type) {
+    if (!isUnsignedType(type)) {
+      return 0;
+    }
+    switch (((Type.UserDefined) type).name()) {
+      case "u8":
+        return 8;
+      case "u16":
+        return 16;
+      case "u32":
+        return 32;
+      case "u64":
+        return 64;
+      default:
+        return 0;
+    }
+  }
+
   /** Returns the width in bits of a Calcite unsigned integer type, or 0 for any other type. */
   private static int bits(SqlTypeName typeName) {
     switch (typeName) {
@@ -40,24 +59,32 @@ final class UnsignedIntegerLiterals {
   }
 
   /**
-   * Returns the integral value of a number if a Calcite unsigned integer type holds it, else null.
+   * Returns the integral value of a number if both an {@code unsigned_integers} type and a Calcite
+   * unsigned integer type hold it, else null. A caller's {@link
+   * io.substrait.isthmus.UserTypeMapper} may pair types of different widths, so the value must fit
+   * both.
    */
-  static @Nullable BigInteger valueIn(BigDecimal number, SqlTypeName typeName) {
+  static @Nullable BigInteger valueIn(BigDecimal number, Type type, SqlTypeName typeName) {
     BigInteger value;
     try {
       value = number.toBigIntegerExact();
     } catch (ArithmeticException notIntegral) {
       return null;
     }
-    return fits(value, typeName) ? value : null;
+    return fits(value, type, typeName) ? value : null;
   }
 
-  private static boolean fits(BigInteger value, SqlTypeName typeName) {
-    return value.signum() >= 0 && value.bitLength() <= bits(typeName);
+  private static boolean fits(BigInteger value, Type type, SqlTypeName typeName) {
+    return fits(value, bits(type)) && fits(value, bits(typeName));
+  }
+
+  private static boolean fits(BigInteger value, int bits) {
+    return bits > 0 && value.signum() >= 0 && value.bitLength() <= bits;
   }
 
   /**
-   * Returns the value a struct-encoded literal holds, checked against its Calcite type.
+   * Returns the value a struct-encoded literal holds, checked against its own type and its Calcite
+   * type.
    *
    * @throws IllegalArgumentException if the literal is not one decimal string within the range
    */
@@ -67,7 +94,7 @@ final class UnsignedIntegerLiterals {
       String text = ((Expression.StrLiteral) fields.get(0)).value();
       try {
         BigInteger value = new BigInteger(text);
-        if (fits(value, typeName)) {
+        if (fits(value, literal.getType(), typeName)) {
           return value;
         }
       } catch (NumberFormatException notADecimalString) {

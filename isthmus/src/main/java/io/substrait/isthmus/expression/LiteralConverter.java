@@ -268,8 +268,8 @@ public class LiteralConverter {
       case UBIGINT:
         {
           BigInteger value =
-              UnsignedIntegerLiterals.valueIn(bd(literal), resultType.getSqlTypeName());
-          if (UnsignedIntegerLiterals.isUnsignedType(type) && value != null) {
+              UnsignedIntegerLiterals.valueIn(bd(literal), type, resultType.getSqlTypeName());
+          if (value != null) {
             return UnsignedIntegerLiterals.literal((Type.UserDefined) type, value);
           }
           throw new IllegalArgumentException(

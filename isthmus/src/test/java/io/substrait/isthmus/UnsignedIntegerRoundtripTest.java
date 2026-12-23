@@ -19,6 +19,7 @@ import io.substrait.relation.NamedScan;
 import io.substrait.relation.Project;
 import io.substrait.type.Type;
 import io.substrait.type.TypeCreator;
+import java.math.BigDecimal;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.List;
@@ -27,6 +28,7 @@ import java.util.stream.Stream;
 import org.apache.calcite.jdbc.CalciteSchema;
 import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rel.type.RelDataType;
+import org.apache.calcite.rex.RexBuilder;
 import org.apache.calcite.rex.RexCall;
 import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
@@ -229,6 +231,69 @@ class UnsignedIntegerRoundtripTest extends PlanTestBase {
   @CsvSource({"u8, 256", "u8, -1", "u16, 65536", "u32, 4294967296", "u64, 18446744073709551616"})
   void literalsOutsideTheirTypesRangeAreRejected(String name, String value) {
     assertThrows(IllegalArgumentException.class, () -> toCalcite(unsigned(name, value)));
+  }
+
+  /** A type converter whose mapper maps one Calcite type to, and one u8 from, another width. */
+  private TypeConverter remapping(SqlTypeName toU8, SqlTypeName fromU8) {
+    return new TypeConverter(
+        new UserTypeMapper() {
+          @Override
+          public @Nullable Type toSubstrait(RelDataType relDataType) {
+            return relDataType.getSqlTypeName() == toU8
+                ? unsignedType("u8", relDataType.isNullable())
+                : null;
+          }
+
+          @Override
+          public @Nullable RelDataType toCalcite(Type.UserDefined type) {
+            return type.name().equals("u8") ? typeFactory.createSqlType(fromU8) : null;
+          }
+        });
+  }
+
+  private Expression toSubstrait(RexNode rex, TypeConverter typeConverter) {
+    RexExpressionConverter converter =
+        new RexExpressionConverter(
+            null,
+            CallConverters.defaults(typeConverter),
+            new WindowFunctionConverter(extensions.windowFunctions(), typeFactory),
+            typeConverter);
+    return rex.accept(converter);
+  }
+
+  /** A literal must fit its Substrait type's range, even if its Calcite type is wider. */
+  @Test
+  void aLiteralMustFitItsSubstraitTypeWhenMappedToAWiderCalciteType() {
+    ExpressionRexConverter mapped =
+        new ExpressionRexConverter(
+            typeFactory,
+            new ScalarFunctionConverter(extensions.scalarFunctions(), typeFactory),
+            new WindowFunctionConverter(extensions.windowFunctions(), typeFactory),
+            remapping(SqlTypeName.UBIGINT, SqlTypeName.USMALLINT));
+    RexNode inRange = unsigned("u8", "255").accept(mapped, Context.newContext());
+    assertEquals(SqlStdOperatorTable.CAST, ((RexCall) inRange).getOperator());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> unsigned("u8", "256").accept(mapped, Context.newContext()));
+  }
+
+  /**
+   * A cast to a Calcite type that a mapper maps to u8 folds into a literal only if the value fits
+   * both the Calcite type and u8, and only if the Calcite type is unsigned.
+   */
+  @ParameterizedTest
+  @CsvSource({"UBIGINT, 256", "SMALLINT, 0"})
+  void aCastThatCannotBeAU8LiteralStaysACast(SqlTypeName calciteType, int value) {
+    TypeConverter converter = remapping(calciteType, SqlTypeName.UTINYINT);
+    RexBuilder rex = new RexBuilder(typeFactory);
+    RexNode cast =
+        rex.makeAbstractCast(
+            typeFactory.createSqlType(calciteType),
+            rex.makeExactLiteral(BigDecimal.valueOf(value)),
+            false);
+    Expression.Cast converted =
+        assertInstanceOf(Expression.Cast.class, toSubstrait(cast, converter));
+    assertEquals(unsignedType("u8", false), converted.getType());
   }
 
   @Test
