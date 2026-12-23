@@ -699,6 +699,20 @@ class CalciteLiteralTest extends CalciteObjs {
     assertEquals(3, rex.getType().getPrecision());
   }
 
+  /**
+   * A fixedchar literal with a character outside the Basic Multilingual Plane, such as an emoji,
+   * converts to a Calcite literal of the same value. Its Calcite type is as wide as
+   * FixedCharLiteral.getType() makes it, which counts UTF-16 code units.
+   */
+  @Test
+  void tFixedCharOutsideTheBasicMultilingualPlaneKeepsItsValue() {
+    Expression.FixedCharLiteral literal = ExpressionCreator.fixedChar(false, "😊a");
+
+    RexLiteral rex = (RexLiteral) literal.accept(expressionRexConverter, Context.newContext());
+    assertEquals(StandardCharsets.UTF_8, rex.getType().getCharset());
+    assertEquals("😊a", rex.getValueAs(String.class));
+  }
+
   /** A literal the default character set can encode keeps it, even outside ASCII. */
   @Test
   void tStrInLatin1KeepsTheDefaultCharset() {
