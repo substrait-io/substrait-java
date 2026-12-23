@@ -88,10 +88,13 @@ final class ListFunctionTest extends PlanTestBase {
         assertProtoPlanRoundrip(
             "SELECT CARDINALITY(ints) FROM lists", new SqlToSubstrait(), CREATES);
     Project project = assertInstanceOf(Project.class, plan.getRoots().get(0).getInput());
+    // The invocation carries the declared i64, cast back to Calcite's INTEGER result.
+    Expression.Cast cast = assertInstanceOf(Expression.Cast.class, project.getExpressions().get(0));
+    assertEquals(N.I32, cast.getType());
     Expression.ScalarFunctionInvocation call =
-        assertInstanceOf(
-            Expression.ScalarFunctionInvocation.class, project.getExpressions().get(0));
+        assertInstanceOf(Expression.ScalarFunctionInvocation.class, cast.input());
     assertEquals("cardinality:list", call.declaration().key());
+    assertEquals(N.I64, call.outputType());
   }
 
   /**

@@ -182,9 +182,9 @@ public class ScalarFunctionConverter
   }
 
   /**
-   * Binds a matched function. Datetime calls carry the declaration's resolved type, with a cast
-   * back when Calcite inferred a different result type. Dynamically mapped placeholder types do not
-   * require a cast.
+   * Binds a matched function. Datetime and list {@code cardinality} calls carry the declaration's
+   * resolved type, with a cast back when Calcite inferred a different result type. Dynamically
+   * mapped placeholder types do not require a cast.
    *
    * @param call the wrapped Calcite call providing operands and type
    * @param function the Substrait scalar function declaration to invoke
@@ -201,6 +201,18 @@ public class ScalarFunctionConverter
       SimpleExtension.ScalarFunctionVariant function,
       List<? extends FunctionArg> arguments,
       Type outputType) {
+    if (DefaultExtensionCatalog.FUNCTIONS_LIST.equals(function.getAnchor().urn())
+        && function.name().equals("cardinality")) {
+      // cardinality declares an i64 result where Calcite's CARDINALITY returns INTEGER. The call
+      // carries the declared type, and a cast back keeps the column the type the query gives it.
+      Optional<Type> declared = declaredType(function, arguments);
+      if (declared.isPresent() && !declared.get().equalsIgnoringNullability(outputType)) {
+        return ExpressionCreator.cast(
+            outputType,
+            ExpressionCreator.scalarFunction(function, declared.get(), arguments),
+            Expression.FailureBehavior.THROW_EXCEPTION);
+      }
+    }
     if (!DefaultExtensionCatalog.FUNCTIONS_DATETIME.equals(function.getAnchor().urn())) {
       return Expression.ScalarFunctionInvocation.builder()
           .declaration(function)
