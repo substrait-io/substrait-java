@@ -5,12 +5,15 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.substrait.dsl.SubstraitBuilder;
 import io.substrait.expression.Expression;
 import io.substrait.expression.ExpressionCreator;
 import io.substrait.expression.FieldReference;
 import io.substrait.extension.DefaultExtensionCatalog;
+import io.substrait.extension.SimpleExtension;
 import io.substrait.isthmus.SubstraitRelNodeConverter.Context;
 import io.substrait.isthmus.expression.ExpressionRexConverter;
+import io.substrait.isthmus.expression.FunctionMappings;
 import io.substrait.isthmus.expression.RexExpressionConverter;
 import io.substrait.isthmus.expression.ScalarFunctionConverter;
 import io.substrait.isthmus.expression.WindowFunctionConverter;
@@ -327,5 +330,53 @@ class DateIntervalArithmeticTest extends PlanTestBase {
     assertFullRoundTrip(
         "SELECT add_intervals(INTERVAL '1' YEAR, INTERVAL '2' MONTH) FROM events",
         "CREATE TABLE events (d DATE)");
+  }
+
+  @Test
+  void addIntervalsOfAnotherExtensionIsNotConvertedToPlus() {
+    String urn = "extension:test:custom_intervals";
+    SimpleExtension.ExtensionCollection custom =
+        SimpleExtension.load(
+            String.join(
+                "\n",
+                "%YAML 1.2",
+                "---",
+                "urn: " + urn,
+                "scalar_functions:",
+                "  - name: add_intervals",
+                "    impls:",
+                "      - args:",
+                "          - value: interval_year",
+                "          - value: interval_year",
+                "        return: interval_year"));
+    ConverterProvider provider =
+        new ConverterProvider(ConverterProvider.builder().extensions(custom));
+    SubstraitBuilder customBuilder = new SubstraitBuilder(custom);
+    NamedScan table =
+        customBuilder.namedScan(
+            List.of("events"), List.of("a", "b"), List.of(R.INTERVAL_YEAR, R.INTERVAL_YEAR));
+    Project project =
+        customBuilder.project(
+            input ->
+                List.of(
+                    customBuilder.scalarFn(
+                        urn,
+                        "add_intervals:iyear_iyear",
+                        R.INTERVAL_YEAR,
+                        customBuilder.fieldReference(input, 0),
+                        customBuilder.fieldReference(input, 1))),
+            customBuilder.remap(2),
+            table);
+
+    LogicalProject calcite =
+        assertInstanceOf(LogicalProject.class, new SubstraitToCalcite(provider).convert(project));
+    RexCall call = assertInstanceOf(RexCall.class, calcite.getProjects().get(0));
+    assertEquals(FunctionMappings.ADD_INTERVALS, call.getOperator());
+    Project roundTripped =
+        assertInstanceOf(Project.class, SubstraitRelVisitor.convert(calcite, provider));
+    Expression.ScalarFunctionInvocation function =
+        assertInstanceOf(
+            Expression.ScalarFunctionInvocation.class, roundTripped.getExpressions().get(0));
+    assertEquals(urn, function.declaration().urn());
   }
 }

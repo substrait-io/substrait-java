@@ -21,8 +21,9 @@ import org.apache.calcite.sql.type.SqlTypeUtil;
  *
  * <p>Calcite adds two intervals with {@code PLUS}, which is already bound to Substrait's {@code
  * add}. A {@code PLUS} call whose operands are both intervals is exported as {@code add_intervals},
- * and an {@code add_intervals} call, bound to {@link FunctionMappings#ADD_INTERVALS}, is imported
- * as an executable {@code PLUS} with the call's declared type.
+ * and an {@code add_intervals} call of {@code functions_datetime}, bound to {@link
+ * FunctionMappings#ADD_INTERVALS}, is imported as an executable {@code PLUS} with the call's
+ * declared type.
  */
 final class AddIntervalsFunctionMapper implements ScalarFunctionMapper {
   private static final String ADD_INTERVALS_FUNCTION_NAME = "add_intervals";
@@ -58,7 +59,9 @@ final class AddIntervalsFunctionMapper implements ScalarFunctionMapper {
       List<RexNode> arguments,
       RelDataType returnType,
       RexBuilder rexBuilder) {
-    if (operator != FunctionMappings.ADD_INTERVALS) {
+    // Another extension's add_intervals keeps its own operator rather than becoming a sum.
+    if (operator != FunctionMappings.ADD_INTERVALS
+        || !DefaultExtensionCatalog.FUNCTIONS_DATETIME.equals(expression.declaration().urn())) {
       return Optional.empty();
     }
     return Optional.of(rexBuilder.makeCall(returnType, SqlStdOperatorTable.PLUS, arguments));
