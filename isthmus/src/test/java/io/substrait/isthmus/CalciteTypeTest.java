@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.substrait.function.TypeExpression;
 import io.substrait.isthmus.utils.UserTypeFactory;
+import io.substrait.type.NamedFieldCountingTypeVisitor;
+import io.substrait.type.NamedStruct;
 import io.substrait.type.Type;
 import io.substrait.type.TypeCreator;
 import java.util.Arrays;
@@ -352,6 +354,29 @@ class CalciteTypeTest extends CalciteObjs {
     assertEquals(
         TypeCreator.NULLABLE.func(List.of(TypeCreator.REQUIRED.I32), TypeCreator.REQUIRED.I64),
         TypeConverter.DEFAULT.toSubstrait(calcite));
+  }
+
+  /**
+   * Struct field names inside a function's signature are not schema names, so they neither take nor
+   * add to the enclosing schema's names.
+   */
+  @Test
+  void funcWithStructsInItsSignatureKeepsTheSchemaNames() {
+    Type.Struct inner = TypeCreator.REQUIRED.struct(TypeCreator.REQUIRED.I32);
+    Type.Struct schema =
+        TypeCreator.REQUIRED.struct(
+            TypeCreator.NULLABLE.func(List.of(inner), TypeCreator.NULLABLE.BOOLEAN),
+            TypeCreator.NULLABLE.func(List.of(TypeCreator.REQUIRED.I32), inner),
+            TypeCreator.REQUIRED.I64);
+    List<String> names = List.of("predicate", "transform", "x");
+    assertEquals(names.size(), NamedFieldCountingTypeVisitor.countNames(schema));
+
+    RelDataType calcite = TypeConverter.DEFAULT.toCalcite(type, schema, names);
+    assertEquals(names, calcite.getFieldNames());
+
+    NamedStruct back = TypeConverter.DEFAULT.toNamedStruct(calcite);
+    assertEquals(names, back.names());
+    assertEquals(schema, back.struct());
   }
 
   @Test
