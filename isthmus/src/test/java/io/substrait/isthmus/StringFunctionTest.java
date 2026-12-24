@@ -533,6 +533,49 @@ final class StringFunctionTest extends PlanTestBase {
   }
 
   /**
+   * The other REGEXP_REPLACE variants stay unconverted when the catalog also holds a regexp_replace
+   * that takes no arguments, which must not match the call with its operands dropped.
+   */
+  @Test
+  void otherCalciteRegexpReplaceVariantsAreNotConvertedToANullaryDeclaration() {
+    List<SimpleExtension.ScalarFunctionVariant> functions =
+        new ArrayList<>(extensions.scalarFunctions());
+    functions.addAll(
+        SimpleExtension.load(
+                String.join(
+                    "\n",
+                    "%YAML 1.2",
+                    "---",
+                    "urn: extension:test:nullary_regexp",
+                    "scalar_functions:",
+                    "  - name: regexp_replace",
+                    "    impls:",
+                    "      - args: []",
+                    "        return: string"))
+            .scalarFunctions());
+    ScalarFunctionConverter custom = new ScalarFunctionConverter(functions, typeFactory);
+    RexExpressionConverter customFromRex =
+        new RexExpressionConverter(
+            null,
+            Stream.concat(
+                    CallConverters.defaults(TypeConverter.DEFAULT).stream(), Stream.of(custom))
+                .toList(),
+            window,
+            TypeConverter.DEFAULT);
+    RexBuilder rex = creator.rex();
+    for (SqlOperator variant :
+        List.of(
+            SqlLibraryOperators.REGEXP_REPLACE_PG_3,
+            SqlLibraryOperators.REGEXP_REPLACE_BIG_QUERY_3)) {
+      RexNode call =
+          rex.makeCall(
+              variant, rex.makeLiteral("abcabc"), rex.makeLiteral("b"), rex.makeLiteral("x"));
+      assertThrows(
+          IllegalArgumentException.class, () -> call.accept(customFromRex), variant::toString);
+    }
+  }
+
+  /**
    * One Substrait function name selects one Calcite operator, so the 3- and 5-argument forms of
    * regexp_replace both look up {@code REGEXP_REPLACE_3}, and the argument count picks the
    * operator.

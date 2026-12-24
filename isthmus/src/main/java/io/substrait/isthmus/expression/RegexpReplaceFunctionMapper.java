@@ -60,11 +60,8 @@ final class RegexpReplaceFunctionMapper implements ScalarFunctionMapper {
             && call.op != SqlLibraryOperators.REGEXP_REPLACE_5)
         || candidates.isEmpty()) {
       // The default lookup would export the other variants, such as PostgreSQL's replace-first
-      // form, as regexp_replace. A mapping without operands matches no declaration, which leaves
-      // the call unconverted.
-      return Optional.of(
-          new SubstraitFunctionMapping(
-              regexpReplaceFunctionName, List.of(), regexpReplaceFunctions));
+      // form, as regexp_replace.
+      return Optional.of(SubstraitFunctionMapping.unconverted());
     }
     List<RexNode> operands = call.getOperands();
     if (arity == 5) {
