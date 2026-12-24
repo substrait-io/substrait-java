@@ -142,6 +142,7 @@ public class FunctionMappings {
               s(SqlStdOperatorTable.ROUND, "round"),
               s(SqlStdOperatorTable.LIKE),
               s(SqlStdOperatorTable.REPLACE, "replace"),
+              s(SqlLibraryOperators.REGEXP_REPLACE_3, "regexp_replace"),
               s(SqlStdOperatorTable.SUBSTRING, "substring"),
               s(SqlLibraryOperators.CONCAT_FUNCTION, "concat"),
               s(SqlStdOperatorTable.CHAR_LENGTH, "char_length"),

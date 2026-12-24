@@ -2,7 +2,9 @@ package io.substrait.isthmus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.substrait.expression.Expression;
 import io.substrait.expression.ExpressionCreator;
@@ -31,7 +33,10 @@ import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.fun.SqlLibraryOperators;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class StringFunctionOptionsTest extends PlanTestBase {
   private final ScalarFunctionConverter scalar =
@@ -47,6 +52,12 @@ class StringFunctionOptionsTest extends PlanTestBase {
               .toList(),
           window,
           TypeConverter.DEFAULT);
+
+  private static final List<FunctionOption> REGEXP_DEFAULTS =
+      List.of(
+          FunctionOption.builder().name("case_sensitivity").addValues("CASE_SENSITIVE").build(),
+          FunctionOption.builder().name("multiline").addValues("MULTILINE_DISABLED").build(),
+          FunctionOption.builder().name("dotall").addValues("DOTALL_DISABLED").build());
 
   private static final class Case {
     private final String name;
@@ -329,5 +340,128 @@ class StringFunctionOptionsTest extends PlanTestBase {
     assertThrows(
         UnsupportedOperationException.class,
         () -> call(c, List.of(option(c, "CASE_SENSITIVE"))).accept(importer, Context.newContext()));
+  }
+
+  private Expression.ScalarFunctionInvocation regexpReplace(
+      int arity, String input, String pattern, List<FunctionOption> options) {
+    List<FunctionArg> args =
+        new ArrayList<>(
+            List.of(
+                ExpressionCreator.string(false, input),
+                ExpressionCreator.string(false, pattern),
+                ExpressionCreator.string(false, "x")));
+    String key = "regexp_replace:str_str_str";
+    if (arity == 5) {
+      args.add(ExpressionCreator.i64(false, 1));
+      args.add(ExpressionCreator.i64(false, 0));
+      key += "_i64_i64";
+    }
+    return sb.scalarFn(DefaultExtensionCatalog.FUNCTIONS_STRING, key, R.STRING, args, options);
+  }
+
+  private String evaluate(RexNode rex) {
+    List<RexNode> reduced = new ArrayList<>();
+    new RexExecutorImpl(DataContexts.EMPTY).reduce(creator.rex(), List.of(rex), reduced);
+    return assertInstanceOf(RexLiteral.class, reduced.get(0)).getValueAs(String.class);
+  }
+
+  @Test
+  void regexpReplaceExportPinsTheJavaRegexBehavior() throws Exception {
+    Expression.ScalarFunctionInvocation expression =
+        assertInstanceOf(
+            Expression.ScalarFunctionInvocation.class,
+            firstExpression(
+                "SELECT regexp_replace(a, b, a) FROM strings",
+                "CREATE TABLE strings (a VARCHAR, b VARCHAR)"));
+    assertEquals(REGEXP_DEFAULTS, expression.options());
+  }
+
+  /**
+   * Each case fails if its option's other value is applied: case-insensitive matching replaces
+   * {@code A}, multiline matching replaces the second line's {@code a} and dotall matching replaces
+   * {@code a\nb}.
+   */
+  static Stream<Arguments> regexpOptions() {
+    return Stream.of(
+        Arguments.of("case_sensitivity", "CASE_SENSITIVE", "CASE_INSENSITIVE", "Abc", "a", "Abc"),
+        Arguments.of(
+            "case_sensitivity", "CASE_SENSITIVE", "CASE_INSENSITIVE_ASCII", "Abc", "a", "Abc"),
+        Arguments.of("multiline", "MULTILINE_DISABLED", "MULTILINE_ENABLED", "a\na", "^a", "x\na"),
+        Arguments.of("dotall", "DOTALL_DISABLED", "DOTALL_ENABLED", "a\nb", "a.b", "a\nb"));
+  }
+
+  @ParameterizedTest
+  @MethodSource("regexpOptions")
+  void regexpReplaceUsesTheSupportedPreferenceAndPreservesItOnExport(
+      String name,
+      String supported,
+      String unsupported,
+      String input,
+      String pattern,
+      String expected) {
+    for (int arity : List.of(3, 5)) {
+      FunctionOption option =
+          FunctionOption.builder().name(name).addValues(unsupported, supported).build();
+      RexNode rex =
+          regexpReplace(arity, input, pattern, List.of(option)).accept(toRex, Context.newContext());
+      assertSame(
+          arity == 3 ? SqlLibraryOperators.REGEXP_REPLACE_3 : SqlLibraryOperators.REGEXP_REPLACE_5,
+          assertInstanceOf(RexCall.class, rex).getOperator());
+      assertEquals(expected, evaluate(rex));
+      Expression.ScalarFunctionInvocation back =
+          assertInstanceOf(Expression.ScalarFunctionInvocation.class, rex.accept(fromRex));
+      assertEquals(REGEXP_DEFAULTS, back.options());
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {3, 5})
+  void regexpReplaceAcceptsAllDefaultOptionsTogether(int arity) {
+    RexNode rex =
+        regexpReplace(arity, "Abca", "a", REGEXP_DEFAULTS).accept(toRex, Context.newContext());
+    assertEquals("Abcx", evaluate(rex));
+  }
+
+  @ParameterizedTest
+  @MethodSource("regexpOptions")
+  void regexpReplaceRejectsAnUnsupportedBehavior(
+      String name,
+      String supported,
+      String unsupported,
+      String input,
+      String pattern,
+      String expected) {
+    for (int arity : List.of(3, 5)) {
+      Expression.ScalarFunctionInvocation call =
+          regexpReplace(
+              arity,
+              input,
+              pattern,
+              List.of(FunctionOption.builder().name(name).addValues(unsupported).build()));
+      UnsupportedOperationException failure =
+          assertThrows(
+              UnsupportedOperationException.class, () -> call.accept(toRex, Context.newContext()));
+      assertTrue(failure.getMessage().contains(supported), failure.getMessage());
+    }
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "case_sensitivity, CASE_SENSITIVE",
+    "multiline, MULTILINE_DISABLED",
+    "dotall, DOTALL_DISABLED",
+    "global, GLOBAL"
+  })
+  void regexpReplaceRejectsUndeclaredOptionsAndValues(String name, String supported) {
+    for (int arity : List.of(3, 5)) {
+      Expression.ScalarFunctionInvocation call =
+          regexpReplace(
+              arity,
+              "abc",
+              "b",
+              List.of(FunctionOption.builder().name(name).addValues("BOGUS", supported).build()));
+      assertThrows(
+          UnsupportedOperationException.class, () -> call.accept(toRex, Context.newContext()));
+    }
   }
 }

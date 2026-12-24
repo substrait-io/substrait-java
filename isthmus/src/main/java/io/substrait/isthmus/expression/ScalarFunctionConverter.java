@@ -91,6 +91,7 @@ public class ScalarFunctionConverter
             new SqrtFunctionMapper(functions, typeFactory),
             new ExtractDateFunctionMapper(functions),
             new PositionFunctionMapper(functions),
+            new RegexpReplaceFunctionMapper(functions, typeFactory),
             new StrptimeDateFunctionMapper(functions),
             new StrptimeTimeFunctionMapper(functions),
             new StrptimeTimestampFunctionMapper(functions));
@@ -136,6 +137,9 @@ public class ScalarFunctionConverter
       SubstraitFunctionMapping mapping,
       RexCall call,
       Function<RexNode, Expression> topLevelConverter) {
+    if (mapping.isUnconverted()) {
+      return Optional.empty();
+    }
     FunctionFinder finder =
         new FunctionFinder(mapping.substraitName(), call.op, mapping.functions());
     WrappedScalarCall wrapped =
