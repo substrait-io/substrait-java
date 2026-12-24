@@ -2,6 +2,7 @@ package io.substrait.isthmus;
 
 import static io.substrait.isthmus.SubstraitTypeSystem.YEAR_MONTH_INTERVAL;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -711,6 +712,25 @@ class CalciteLiteralTest extends CalciteObjs {
     RexLiteral rex = (RexLiteral) literal.accept(expressionRexConverter, Context.newContext());
     assertEquals(StandardCharsets.UTF_8, rex.getType().getCharset());
     assertEquals("😊a", rex.getValueAs(String.class));
+  }
+
+  /**
+   * Calcite measures a VARCHAR in UTF-16 code units, where a Substrait varchar counts characters,
+   * so a character outside the Basic Multilingual Plane makes the value longer in Calcite than its
+   * declared length. It converts to a Calcite literal as wide as the value, not to a cast to the
+   * declared length, which would cut it, and back to a varchar literal of the same value.
+   */
+  @Test
+  void tVarCharOutsideTheBasicMultilingualPlaneKeepsItsValue() {
+    Expression.VarCharLiteral literal = ExpressionCreator.varChar(false, "😊", 1);
+
+    RexLiteral rex =
+        assertInstanceOf(
+            RexLiteral.class, literal.accept(expressionRexConverter, Context.newContext()));
+    assertEquals("😊", rex.getValueAs(String.class));
+    assertEquals(SqlTypeName.VARCHAR, rex.getType().getSqlTypeName());
+    assertEquals(2, rex.getType().getPrecision());
+    assertEquals(ExpressionCreator.varChar(false, "😊", 2), rex.accept(rexExpressionConverter));
   }
 
   /** A literal the default character set can encode keeps it, even outside ASCII. */
