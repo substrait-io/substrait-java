@@ -71,8 +71,12 @@ public class CallConverters {
             RexLiteral literal = (RexLiteral) operand;
             Type literalType = typeConverter.toSubstrait(literal.getType());
             // Nullability only: an exact no-op cast is not this representation and stays an
-            // Expression.Cast, so a plan that carries one keeps carrying it.
-            if (!type.equals(literalType) && type.equalsIgnoringNullability(literalType)) {
+            // Expression.Cast, so a plan that carries one keeps carrying it. An unsigned target
+            // takes the range-checked branch below instead, since a caller's UserTypeMapper can
+            // map the literal's type to the same unsigned type without its value fitting it.
+            if (!UnsignedIntegerLiterals.isUnsignedType(type)
+                && !type.equals(literalType)
+                && type.equalsIgnoringNullability(literalType)) {
               return literalConverter.convert(literal, call.getType());
             }
             // Calcite has no literals of its unsigned types, and writes an unsigned constant as a

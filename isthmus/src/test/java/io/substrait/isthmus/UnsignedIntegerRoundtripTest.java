@@ -23,6 +23,7 @@ import java.math.BigDecimal;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.calcite.jdbc.CalciteSchema;
@@ -235,11 +236,16 @@ class UnsignedIntegerRoundtripTest extends PlanTestBase {
 
   /** A type converter whose mapper maps one Calcite type to, and one u8 from, another width. */
   private TypeConverter remapping(SqlTypeName toU8, SqlTypeName fromU8) {
+    return remapping(Set.of(toU8), fromU8);
+  }
+
+  /** A type converter whose mapper maps the given Calcite types to u8, and u8 to another type. */
+  private TypeConverter remapping(Set<SqlTypeName> toU8, SqlTypeName fromU8) {
     return new TypeConverter(
         new UserTypeMapper() {
           @Override
           public @Nullable Type toSubstrait(RelDataType relDataType) {
-            return relDataType.getSqlTypeName() == toU8
+            return toU8.contains(relDataType.getSqlTypeName())
                 ? unsignedType("u8", relDataType.isNullable())
                 : null;
           }
@@ -294,6 +300,32 @@ class UnsignedIntegerRoundtripTest extends PlanTestBase {
     Expression.Cast converted =
         assertInstanceOf(Expression.Cast.class, toSubstrait(cast, converter));
     assertEquals(unsignedType("u8", false), converted.getType());
+  }
+
+  /**
+   * A nullable cast whose literal a mapper maps to the same u8, so that the two types differ only
+   * in nullability, folds into a literal only if the value fits u8, and otherwise stays a cast.
+   */
+  @Test
+  void aNullableCastToU8IsRangeCheckedWhenItsLiteralIsMappedToU8() {
+    TypeConverter converter =
+        remapping(Set.of(SqlTypeName.INTEGER, SqlTypeName.UBIGINT), SqlTypeName.UTINYINT);
+    RexBuilder rex = new RexBuilder(typeFactory);
+    RelDataType nullableUbigint =
+        typeFactory.createTypeWithNullability(typeFactory.createSqlType(SqlTypeName.UBIGINT), true);
+
+    RexNode inRange =
+        rex.makeAbstractCast(nullableUbigint, rex.makeExactLiteral(BigDecimal.valueOf(255)), false);
+    Expression.UserDefinedStructLiteral literal =
+        assertInstanceOf(
+            Expression.UserDefinedStructLiteral.class, toSubstrait(inRange, converter));
+    assertEquals(unsignedType("u8", true), literal.getType());
+
+    RexNode outOfRange =
+        rex.makeAbstractCast(nullableUbigint, rex.makeExactLiteral(BigDecimal.valueOf(256)), false);
+    Expression.Cast cast =
+        assertInstanceOf(Expression.Cast.class, toSubstrait(outOfRange, converter));
+    assertEquals(unsignedType("u8", true), cast.getType());
   }
 
   @Test
