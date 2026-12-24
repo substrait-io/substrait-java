@@ -128,10 +128,16 @@ class ComparisonFunctionsTest extends PlanTestBase {
 
   /**
    * SYMMETRIC_BETWEEN is rejected whatever the catalog holds, including a catalog whose only
-   * between is not the comparison extension's.
+   * between is not the comparison extension's, and one whose between takes no arguments and so
+   * could match a call with its operands dropped.
    */
-  @Test
-  void calciteSymmetricBetweenIsNotConvertedToOtherBetween() {
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "[{name: x, value: any1}, {name: low, value: any1}, {name: high, value: any1}]",
+        "[]"
+      })
+  void calciteSymmetricBetweenIsNotConvertedToOtherBetween(String args) {
     SimpleExtension.ExtensionCollection otherBetween =
         SimpleExtension.load(
             String.join(
@@ -142,10 +148,7 @@ class ComparisonFunctionsTest extends PlanTestBase {
                 "scalar_functions:",
                 "  - name: between",
                 "    impls:",
-                "      - args:",
-                "          - {name: x, value: any1}",
-                "          - {name: low, value: any1}",
-                "          - {name: high, value: any1}",
+                "      - args: " + args,
                 "        return: boolean"));
     ScalarFunctionConverter otherScalarFnConverter =
         new ScalarFunctionConverter(otherBetween.scalarFunctions(), typeFactory);

@@ -23,6 +23,25 @@ class SubstraitFunctionMapping {
     this.functions = functions;
   }
 
+  /**
+   * Returns a mapping that leaves the call unconverted, for a call that the default lookup would
+   * otherwise bind to a function of a different meaning.
+   *
+   * @return a mapping with no operands and no candidate functions
+   */
+  static SubstraitFunctionMapping unconverted() {
+    return new SubstraitFunctionMapping("", List.of(), List.of());
+  }
+
+  /**
+   * Returns whether this mapping leaves the call unconverted.
+   *
+   * @return {@code true} if the mapping has no candidate functions
+   */
+  boolean isUnconverted() {
+    return functions.isEmpty();
+  }
+
   String substraitName() {
     return substraitName;
   }

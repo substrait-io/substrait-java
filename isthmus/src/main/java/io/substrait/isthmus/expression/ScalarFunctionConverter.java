@@ -137,6 +137,9 @@ public class ScalarFunctionConverter
       SubstraitFunctionMapping mapping,
       RexCall call,
       Function<RexNode, Expression> topLevelConverter) {
+    if (mapping.isUnconverted()) {
+      return Optional.empty();
+    }
     FunctionFinder finder =
         new FunctionFinder(mapping.substraitName(), call.op, mapping.functions());
     WrappedScalarCall wrapped =

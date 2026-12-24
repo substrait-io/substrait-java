@@ -45,9 +45,7 @@ final class BetweenFunctionMapper implements ScalarFunctionMapper {
         || betweenFunctions.isEmpty()) {
       return Optional.empty();
     }
-    // A mapping without operands matches no declaration, which leaves the call unconverted.
-    return Optional.of(
-        new SubstraitFunctionMapping(BETWEEN_FUNCTION_NAME, List.of(), betweenFunctions));
+    return Optional.of(SubstraitFunctionMapping.unconverted());
   }
 
   @Override
