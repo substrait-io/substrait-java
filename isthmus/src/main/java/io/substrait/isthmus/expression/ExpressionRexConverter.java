@@ -192,8 +192,28 @@ public class ExpressionRexConverter
     // The ROW is never nullable (it's just encoding). UDT nullability is carried by the
     // REINTERPRET target type: REINTERPRET(ROW(...), udt{nullable=true/false}).
     RelDataType type = typeConverter.toCalcite(typeFactory, expr.getType());
+    if (UnsignedIntegerLiterals.isUnsignedType(expr.getType())
+        && SqlTypeName.UNSIGNED_TYPES.contains(type.getSqlTypeName())) {
+      return unsignedConstant(expr, type);
+    }
     RexNode structValue = toStructEncoding(expr.fields(), context);
     return rexBuilder.makeReinterpretCast(type, structValue, rexBuilder.makeLiteral(false));
+  }
+
+  /**
+   * Converts a literal of the {@code unsigned_integers} extension to the form Calcite gives an
+   * unsigned constant. Calcite has no literals of its unsigned types, so, as for SQL's {@code
+   * CAST(255 AS TINYINT UNSIGNED)}, that is a cast of an exact literal, and an exact literal beyond
+   * BIGINT is a DECIMAL.
+   */
+  private RexNode unsignedConstant(Expression.UserDefinedStructLiteral expr, RelDataType type) {
+    BigDecimal value = new BigDecimal(UnsignedIntegerLiterals.value(expr, type.getSqlTypeName()));
+    RexLiteral exact =
+        value.compareTo(BigDecimal.valueOf(Long.MAX_VALUE)) <= 0
+            ? rexBuilder.makeExactLiteral(value)
+            : rexBuilder.makeExactLiteral(
+                value, typeFactory.createSqlType(SqlTypeName.DECIMAL, value.precision(), 0));
+    return rexBuilder.makeAbstractCast(type, exact, false);
   }
 
   @Override

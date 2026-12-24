@@ -7,6 +7,7 @@ import io.substrait.isthmus.CallConverter;
 import io.substrait.isthmus.SubstraitRelNodeConverter;
 import io.substrait.isthmus.TypeConverter;
 import io.substrait.type.Type;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -21,6 +22,7 @@ import org.apache.calcite.rex.RexProgram;
 import org.apache.calcite.rex.RexUtil;
 import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
+import org.apache.calcite.sql.type.SqlTypeUtil;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -42,7 +44,8 @@ public class CallConverters {
    * <p>A cast that changes nothing but nullability over a non-null literal is how {@link
    * ExpressionRexConverter} represents a nullable Substrait literal (Calcite types every non-null
    * {@link RexLiteral} NOT NULL), so it converts back to a literal carrying the cast's nullability
-   * rather than to an {@link Expression.Cast}.
+   * rather than to an {@link Expression.Cast}. So does a cast of an exact literal to an unsigned
+   * integer type that holds its value, which is how Calcite writes an unsigned constant.
    *
    * @see ExpressionCreator#cast(Type, Expression, Expression.FailureBehavior)
    */
@@ -68,8 +71,21 @@ public class CallConverters {
             RexLiteral literal = (RexLiteral) operand;
             Type literalType = typeConverter.toSubstrait(literal.getType());
             // Nullability only: an exact no-op cast is not this representation and stays an
-            // Expression.Cast, so a plan that carries one keeps carrying it.
-            if (!type.equals(literalType) && type.equalsIgnoringNullability(literalType)) {
+            // Expression.Cast, so a plan that carries one keeps carrying it. An unsigned target
+            // takes the range-checked branch below instead, since a caller's UserTypeMapper can
+            // map the literal's type to the same unsigned type without its value fitting it.
+            if (!UnsignedIntegerLiterals.isUnsignedType(type)
+                && !type.equals(literalType)
+                && type.equalsIgnoringNullability(literalType)) {
+              return literalConverter.convert(literal, call.getType());
+            }
+            // Calcite has no literals of its unsigned types, and writes an unsigned constant as a
+            // cast of an exact literal. One within the type's range is a Substrait literal.
+            if (UnsignedIntegerLiterals.isUnsignedType(type)
+                && SqlTypeUtil.isExactNumeric(literal.getType())
+                && UnsignedIntegerLiterals.valueIn(
+                        literal.getValueAs(BigDecimal.class), type, call.getType().getSqlTypeName())
+                    != null) {
               return literalConverter.convert(literal, call.getType());
             }
           }
