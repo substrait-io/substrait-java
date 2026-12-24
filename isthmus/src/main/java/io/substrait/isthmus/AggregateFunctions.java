@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import org.apache.calcite.rel.core.Aggregate;
 import org.apache.calcite.rel.core.AggregateCall;
 import org.apache.calcite.rel.type.RelDataType;
@@ -20,7 +21,9 @@ import org.apache.calcite.sql.SqlStaticAggFunction;
 import org.apache.calcite.sql.SqlSyntax;
 import org.apache.calcite.sql.SqlWriter;
 import org.apache.calcite.sql.fun.SqlAvgAggFunction;
+import org.apache.calcite.sql.fun.SqlLibraryOperators;
 import org.apache.calcite.sql.fun.SqlMinMaxAggFunction;
+import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.fun.SqlSumAggFunction;
 import org.apache.calcite.sql.fun.SqlSumEmptyIsZeroAggFunction;
 import org.apache.calcite.sql.type.ReturnTypes;
@@ -73,6 +76,28 @@ public class AggregateFunctions {
 
   /** Substrait-specific SUM0 aggregate function (non-null sum type, named sum0). */
   public static final SqlAggFunction SUM0 = new SubstraitSumEmptyIsZeroAggFunction();
+
+  /**
+   * Calcite's boolean AND aggregates. Calcite gives them {@link SqlKind#MIN}, but they map to
+   * Substrait's {@code bool_and} rather than {@code min}.
+   */
+  private static final Set<SqlAggFunction> BOOL_AND_FUNCTIONS =
+      Set.of(
+          SqlLibraryOperators.BOOL_AND,
+          SqlStdOperatorTable.EVERY,
+          SqlLibraryOperators.LOGICAL_AND,
+          SqlLibraryOperators.BOOLAND_AGG);
+
+  /**
+   * Calcite's boolean OR aggregates. Calcite gives them {@link SqlKind#MAX}, but they map to
+   * Substrait's {@code bool_or} rather than {@code max}.
+   */
+  private static final Set<SqlAggFunction> BOOL_OR_FUNCTIONS =
+      Set.of(
+          SqlLibraryOperators.BOOL_OR,
+          SqlStdOperatorTable.SOME,
+          SqlLibraryOperators.LOGICAL_OR,
+          SqlLibraryOperators.BOOLOR_AGG);
 
   /**
    * Wraps a configured aggregate function so it carries a resolved Substrait binding and infers the
@@ -201,9 +226,15 @@ public class AggregateFunctions {
     SqlKind kind = aggFunction.getKind();
     switch (kind) {
       case MIN:
-        return Optional.of(AggregateFunctions.MIN);
+        return Optional.of(
+            BOOL_AND_FUNCTIONS.contains(aggFunction)
+                ? SqlLibraryOperators.BOOL_AND
+                : AggregateFunctions.MIN);
       case MAX:
-        return Optional.of(AggregateFunctions.MAX);
+        return Optional.of(
+            BOOL_OR_FUNCTIONS.contains(aggFunction)
+                ? SqlLibraryOperators.BOOL_OR
+                : AggregateFunctions.MAX);
       case AVG:
         return Optional.of(AggregateFunctions.AVG);
       case STDDEV_POP:
