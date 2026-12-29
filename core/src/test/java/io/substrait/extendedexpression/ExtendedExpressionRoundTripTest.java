@@ -103,6 +103,22 @@ class ExtendedExpressionRoundTripTest extends TestBase {
   }
 
   @Test
+  void preservesAnInlineScalarSubquery() {
+    assertExtendedExpressionOperation(
+        List.of(
+            ImmutableExpressionReference.builder()
+                .expression(
+                    sb.scalarSubquery(
+                        sb.filter(
+                            input -> sb.equal(sb.fieldReference(input, 0), sb.i32(7)),
+                            sb.namedScan(List.of("t"), List.of("a"), List.of(R.I32))),
+                        R.I32))
+                .addOutputNames("result")
+                .build()),
+        NamedStruct.of(List.of(), R.struct()));
+  }
+
+  @Test
   void getNoExpressionDefined() {
     IllegalStateException illegalStateException =
         Assertions.assertThrows(

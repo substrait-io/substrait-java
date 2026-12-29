@@ -244,6 +244,24 @@ public class ProtoRelConverter {
   }
 
   /**
+   * Creates a relation converter for subqueries in one extended expression. All subqueries share
+   * that container's expression ordinal table.
+   *
+   * @param lookup resolves the extended expression's extension references
+   * @param extensions the extension collection
+   * @param container the containing extended expression
+   * @return the converter for its subqueries
+   */
+  public static ProtoRelConverter forExtendedExpression(
+      ExtensionLookup lookup,
+      ExtensionCollection extensions,
+      io.substrait.proto.ExtendedExpression container) {
+    ProtoRelConverter converter = new ProtoRelConverter(lookup, extensions);
+    converter.detachedSubtrees = DetachedSubtrees.of(container);
+    return converter;
+  }
+
+  /**
    * Returns the detached subtrees that expressions converted for the current relation resolve their
    * ordinals against: those of the {@code PlanRel} being converted by {@link
    * #from(io.substrait.proto.PlanRel)} or {@link #fromRel(io.substrait.proto.PlanRel)}, or a
