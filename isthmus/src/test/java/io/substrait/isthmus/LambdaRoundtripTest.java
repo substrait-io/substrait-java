@@ -35,4 +35,12 @@ class LambdaRoundtripTest extends PlanTestBase {
     Plan plan = new ProtoPlanConverter(extensions).from(proto);
     assertFullRoundTrip(plan.getRoots().get(0));
   }
+
+  /** A function argument may be a typed null of function type instead of a lambda. */
+  @Test
+  void testNullFuncArgumentRoundtrip() throws IOException {
+    io.substrait.proto.Plan proto = readJsonPlan("lambdas/null-predicate.json");
+    Plan plan = new ProtoPlanConverter(extensions).from(proto);
+    assertFullRoundTrip(plan.getRoots().get(0));
+  }
 }

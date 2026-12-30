@@ -15,6 +15,7 @@ import java.util.List;
 import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rel.type.RelDataTypeFactory;
 import org.apache.calcite.rel.type.RelDataTypeField;
+import org.apache.calcite.sql.type.FunctionSqlType;
 import org.apache.calcite.sql.type.MapSqlType;
 import org.apache.calcite.sql.type.SqlTypeName;
 import org.jspecify.annotations.Nullable;
@@ -217,6 +218,19 @@ public class TypeConverter {
         }
       case ARRAY:
         return creator.list(toSubstrait(type.getComponentType(), names));
+      case FUNCTION:
+        {
+          // Struct field names within the signature are not schema names, which Substrait does
+          // not count within a func type, so they are collected apart and dropped.
+          FunctionSqlType function = (FunctionSqlType) type;
+          List<String> signatureNames = new ArrayList<>();
+          List<Type> parameterTypes = new ArrayList<>();
+          for (RelDataTypeField parameter : function.getParameterTypes().getFieldList()) {
+            parameterTypes.add(toSubstrait(parameter.getType(), signatureNames));
+          }
+          return creator.func(
+              parameterTypes, toSubstrait(function.getReturnType(), signatureNames));
+        }
       default:
         throw new UnsupportedOperationException(
             String.format("Unable to convert the type %s", type));
@@ -509,6 +523,27 @@ public class TypeConverter {
     @Override
     public RelDataType visit(Type.Map expr) {
       return n(expr, typeFactory.createMapType(expr.key().accept(this), expr.value().accept(this)));
+    }
+
+    @Override
+    public RelDataType visit(Type.Func expr) {
+      // The parameters are named as ExpressionRexConverter names a lambda's. Calcite's function
+      // type is always nullable, so a required func converts to a nullable one. The signature takes
+      // none of the schema's names, as Substrait counts none within a func type, so its own
+      // structs get default field names.
+      List<RelDataType> parameterTypes = new ArrayList<>();
+      List<String> parameterNames = new ArrayList<>();
+      for (Type parameterType : expr.parameterTypes()) {
+        parameterNames.add("p" + parameterNames.size());
+        parameterTypes.add(parameterType.accept(signatureVisitor()));
+      }
+      return typeFactory.createFunctionSqlType(
+          typeFactory.createStructType(parameterTypes, parameterNames),
+          expr.returnType().accept(signatureVisitor()));
+    }
+
+    private ToRelDataType signatureVisitor() {
+      return new ToRelDataType(typeFactory, userTypeMapper, null, 0);
     }
 
     @Override

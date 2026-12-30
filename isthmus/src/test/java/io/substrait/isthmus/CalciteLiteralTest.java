@@ -72,6 +72,18 @@ class CalciteLiteralTest extends CalciteObjs {
   }
 
   @Test
+  void nullFuncLiteral() {
+    bitest(
+        ExpressionCreator.typedNull(
+            TypeCreator.NULLABLE.func(
+                List.of(TypeCreator.REQUIRED.I32), TypeCreator.NULLABLE.BOOLEAN)),
+        rex.makeNullLiteral(
+            type.createFunctionSqlType(
+                type.createStructType(List.of(t(SqlTypeName.INTEGER)), List.of("p0")),
+                tN(SqlTypeName.BOOLEAN))));
+  }
+
+  @Test
   void tI8() {
     bitest(ExpressionCreator.i8(false, 4), c(4, SqlTypeName.TINYINT));
   }
