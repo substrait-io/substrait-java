@@ -8,6 +8,7 @@ import io.substrait.relation.Rel;
 import io.substrait.relation.RelCopyOnWriteVisitor;
 import io.substrait.type.NamedStruct;
 import io.substrait.util.EmptyVisitationContext;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -106,22 +107,52 @@ public class SchemaCollector {
       return visitor.tableMap;
     }
 
+    /**
+     * Adds the columns a {@link NamedScan} declares to its table.
+     *
+     * <p>A read's schema is what the read outputs, not necessarily the whole table, so reads of one
+     * table may declare different columns. The table gets every column any of its reads declares,
+     * in the order they are first seen; {@link SubstraitRelNodeConverter} then selects each read's
+     * own columns by name.
+     *
+     * @throws IllegalArgumentException if two reads define a column differently: with another type,
+     *     nullability included, or with its name in another case
+     */
     @Override
     public Optional<Rel> visit(NamedScan namedScan, EmptyVisitationContext context) {
       super.visit(namedScan, context);
 
       List<String> tableName = namedScan.getNames();
-      if (tableMap.containsKey(tableName)) {
-        NamedStruct existingSchema = tableMap.get(tableName);
-        if (!existingSchema.equals(namedScan.getInitialSchema())) {
-          throw new IllegalArgumentException(
-              String.format(
-                  "NamedScan for %s is present multiple times with different schemas", tableName));
-        }
-      }
-      tableMap.put(tableName, namedScan.getInitialSchema());
+      NamedStruct declared = namedScan.getInitialSchema();
+      NamedStruct existing = tableMap.get(tableName);
+      tableMap.put(
+          tableName, existing == null ? declared : addColumns(tableName, existing, declared));
 
       return Optional.empty();
+    }
+
+    private static NamedStruct addColumns(
+        List<String> tableName, NamedStruct table, NamedStruct read) {
+      List<NamedStructColumns.Column> tableColumns = NamedStructColumns.of(table);
+      List<NamedStructColumns.Column> columns = new ArrayList<>(tableColumns);
+      for (NamedStructColumns.Column column : NamedStructColumns.of(read)) {
+        // Names differing only in case are one column declared inconsistently, not two columns:
+        // which of them the table has is not for Isthmus to guess.
+        Optional<NamedStructColumns.Column> known =
+            columns.stream().filter(c -> c.name().equalsIgnoreCase(column.name())).findFirst();
+        if (known.isEmpty()) {
+          columns.add(column);
+        } else if (!known.get().equals(column)) {
+          throw new IllegalArgumentException(
+              String.format(
+                  "NamedScan for %s has conflicting column definitions: %s and %s",
+                  tableName, known.get(), column));
+        }
+      }
+      if (columns.size() == tableColumns.size()) {
+        return table;
+      }
+      return NamedStructColumns.toNamedStruct(columns, table.struct().nullable());
     }
 
     @Override

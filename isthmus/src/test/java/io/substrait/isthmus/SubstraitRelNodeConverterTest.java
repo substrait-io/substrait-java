@@ -47,6 +47,7 @@ import org.apache.calcite.rel.RelCollations;
 import org.apache.calcite.rel.RelDistribution;
 import org.apache.calcite.rel.RelDistributions;
 import org.apache.calcite.rel.RelNode;
+import org.apache.calcite.rel.RelRoot;
 import org.apache.calcite.rel.core.AggregateCall;
 import org.apache.calcite.rel.rules.CoreRules;
 import org.apache.calcite.rel.type.RelDataType;
@@ -1314,6 +1315,11 @@ class SubstraitRelNodeConverterTest extends PlanTestBase {
 
   @Nested
   class NamedScan {
+    // Two reads of one table that declare different columns, as DataFrame code does when each
+    // read names only the columns it uses.
+    final Rel readOfAB = sb.namedScan(List.of("t"), List.of("a", "b"), List.of(R.I32, R.FP32));
+    final Rel readOfBC = sb.namedScan(List.of("t"), List.of("b", "c"), List.of(R.FP32, N.STRING));
+
     @Test
     void direct() {
       Plan.Root root =
@@ -1332,6 +1338,77 @@ class SubstraitRelNodeConverterTest extends PlanTestBase {
 
       RelNode relNode = substraitToCalcite.convert(root.getInput());
       assertRowMatch(relNode.getRowType(), R.FP32);
+    }
+
+    @Test
+    void readsOfOneTableWithDifferentColumns() {
+      RelNode relNode = substraitToCalcite.convert(sb.cross(readOfAB, readOfBC));
+      assertRowMatch(relNode.getRowType(), R.I32, R.FP32, R.FP32, N.STRING);
+    }
+
+    @Test
+    void readsOfOneTableWithDifferentColumnsResolveFieldsPositionally() {
+      // Field 3 is the second read's c: positions follow each read's declared columns, not the
+      // table's.
+      RelNode relNode = substraitToCalcite.convert(sb.cross(readOfAB, readOfBC, sb.remap(0, 3)));
+      assertRowMatch(relNode.getRowType(), R.I32, N.STRING);
+      assertEquals(List.of("a", "c"), relNode.getRowType().getFieldNames());
+    }
+
+    @Test
+    void readsOfOneTableWithDifferentColumnsToSql() {
+      Rel filtered =
+          sb.filter(input -> sb.equal(sb.fieldReference(input, 1), sb.str("x")), readOfBC);
+      Plan plan = sb.plan(sb.root(sb.cross(readOfAB, filtered, sb.remap(0, 3)), List.of("a", "c")));
+
+      // Each read selects its own columns from the real table, by name.
+      assertEquals(
+          "SELECT \"t0\".\"a\", \"t3\".\"c\"\n"
+              + "FROM (SELECT \"a\", \"b\"\n"
+              + "FROM \"t\") AS \"t0\",\n"
+              + "(SELECT *\n"
+              + "FROM (SELECT \"b\", \"c\"\n"
+              + "FROM \"t\") AS \"t2\"\n"
+              + "WHERE \"c\" = 'x') AS \"t3\"",
+          toSql(plan));
+    }
+
+    @Test
+    void readsOfOneTableWithDifferentColumnsSurviveARoundTrip() {
+      Plan.Root root = sb.root(sb.cross(readOfAB, readOfBC, sb.remap(0, 3)), List.of("a", "c"));
+      RelRoot calcite = substraitToCalcite.convert(root);
+
+      // The way back reads the whole table and projects the read's columns, so the plan changes
+      // shape: what has to survive is the result's names and types, and the shape must then hold.
+      Plan.Root back = SubstraitRelVisitor.convert(calcite, converterProvider);
+      RelRoot again = substraitToCalcite.convert(back);
+      assertEquals(calcite.validatedRowType, again.validatedRowType);
+      assertEquals(back, SubstraitRelVisitor.convert(again, converterProvider));
+    }
+
+    @Test
+    void aReadOfSomeColumnsOfACatalogTable() {
+      Rel read =
+          sb.namedScan(List.of("PART"), List.of("P_NAME", "P_PARTKEY"), List.of(N.STRING, R.I64));
+
+      RelNode relNode = new SubstraitToCalcite(converterProvider, TPCH_CATALOG).convert(read);
+      assertEquals(List.of("P_NAME", "P_PARTKEY"), relNode.getRowType().getFieldNames());
+    }
+
+    @Test
+    void aReadOfAColumnTheCatalogTableDoesNotHave() {
+      Rel read =
+          sb.namedScan(
+              List.of("PART"), List.of("P_NAME", "NO_SUCH_COLUMN"), List.of(N.STRING, N.I32));
+      SubstraitToCalcite converter = new SubstraitToCalcite(converterProvider, TPCH_CATALOG);
+
+      IllegalArgumentException exception =
+          assertThrows(IllegalArgumentException.class, () -> converter.convert(read));
+      assertEquals(
+          "NamedScan for [PART] declares columns [NO_SUCH_COLUMN] that the table does not have;"
+              + " its columns are [P_PARTKEY, P_NAME, P_MFGR, P_BRAND, P_TYPE, P_SIZE,"
+              + " P_CONTAINER, P_RETAILPRICE, P_COMMENT]",
+          exception.getMessage());
     }
   }
 

@@ -189,7 +189,7 @@ class SchemaCollectorTest extends PlanTestBase {
     IllegalArgumentException exception =
         assertThrows(IllegalArgumentException.class, () -> schemaCollector.toSchema(rel));
     assertEquals(
-        "NamedScan for [t] is present multiple times with different schemas",
+        "NamedScan for [t] has conflicting column definitions: col1 boolean? and col1 boolean",
         exception.getMessage());
   }
 
@@ -203,7 +203,60 @@ class SchemaCollectorTest extends PlanTestBase {
     IllegalArgumentException exception =
         assertThrows(IllegalArgumentException.class, () -> schemaCollector.toSchema(rel));
     assertEquals(
-        "NamedScan for [s, t] is present multiple times with different schemas",
+        "NamedScan for [s, t] has conflicting column definitions: col1 boolean? and col1 boolean",
+        exception.getMessage());
+  }
+
+  @Test
+  void mergesTheColumnsOfReadsThatDeclareDifferentColumns() {
+    Rel rel =
+        sb.cross(
+            sb.namedScan(List.of("t"), List.of("a", "b"), List.of(N.I64, R.FP64)),
+            sb.namedScan(List.of("t"), List.of("b", "c"), List.of(R.FP64, N.STRING)));
+
+    CalciteSchema calciteSchema = schemaCollector.toSchema(rel);
+    hasTable(calciteSchema, "t", "RecordType(BIGINT a, DOUBLE NOT NULL b, VARCHAR c) NOT NULL");
+  }
+
+  @Test
+  void mergesStructColumnsWithTheirNestedNames() {
+    Rel rel =
+        sb.cross(
+            sb.namedScan(List.of("t"), List.of("s", "x", "y"), List.of(R.struct(N.I32, N.STRING))),
+            sb.namedScan(List.of("t"), List.of("k"), List.of(N.I64)));
+
+    CalciteSchema calciteSchema = schemaCollector.toSchema(rel);
+    hasTable(
+        calciteSchema,
+        "t",
+        "RecordType(RecordType(INTEGER x, VARCHAR y) NOT NULL s, BIGINT k) NOT NULL");
+  }
+
+  @Test
+  void rejectsAColumnDeclaredWithDifferentTypes() {
+    Rel rel =
+        sb.cross(
+            sb.namedScan(List.of("t"), List.of("a", "col1"), List.of(N.I64, N.I32)),
+            sb.namedScan(List.of("t"), List.of("col1"), List.of(N.I64)));
+
+    IllegalArgumentException exception =
+        assertThrows(IllegalArgumentException.class, () -> schemaCollector.toSchema(rel));
+    assertEquals(
+        "NamedScan for [t] has conflicting column definitions: col1 i32? and col1 i64?",
+        exception.getMessage());
+  }
+
+  @Test
+  void rejectsAColumnNameDeclaredInDifferentCase() {
+    Rel rel =
+        sb.cross(
+            sb.namedScan(List.of("date_dim"), List.of("d_year"), List.of(N.I32)),
+            sb.namedScan(List.of("date_dim"), List.of("D_YEAR"), List.of(N.I32)));
+
+    IllegalArgumentException exception =
+        assertThrows(IllegalArgumentException.class, () -> schemaCollector.toSchema(rel));
+    assertEquals(
+        "NamedScan for [date_dim] has conflicting column definitions: d_year i32? and D_YEAR i32?",
         exception.getMessage());
   }
 }
