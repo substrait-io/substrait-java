@@ -140,6 +140,10 @@ dependencies {
   testImplementation(platform(libs.junit.bom))
   testRuntimeOnly(libs.junit.platform.engine)
   testRuntimeOnly(libs.junit.platform.launcher)
+  constraints {
+    implementation("org.xerial.snappy:snappy-java:1.1.10.9")
+    implementation("io.netty:netty-codec:4.1.136.Final")
+  }
 }
 
 // Spotless is disabled for subprojects since source files are in parent directory

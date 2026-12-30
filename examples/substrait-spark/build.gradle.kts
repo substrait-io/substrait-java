@@ -32,6 +32,10 @@ dependencies {
   // server classpath. Use direct Maven coordinates to match the spark module's variant.
   runtimeOnly("org.apache.spark:spark-core_${scalaBinary}:${sparkVersion}")
   runtimeOnly("org.apache.spark:spark-hive_${scalaBinary}:${sparkVersion}")
+  constraints {
+    implementation("org.xerial.snappy:snappy-java:1.1.10.9")
+    implementation("io.netty:netty-codec:4.1.136.Final")
+  }
 }
 
 tasks.jar {

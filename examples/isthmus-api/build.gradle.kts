@@ -11,6 +11,10 @@ dependencies {
   implementation(project(":isthmus"))
   implementation(libs.calcite.core)
   implementation(libs.calcite.server)
+  constraints {
+    implementation("com.fasterxml.jackson.core:jackson-databind:2.18.11")
+    implementation("com.fasterxml.jackson.core:jackson-core:2.18.11")
+  }
 }
 
 application { mainClass = "io.substrait.examples.IsthmusAppExamples" }

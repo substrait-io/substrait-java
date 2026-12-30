@@ -49,6 +49,10 @@ dependencies {
       )
   }
   runtimeOnly(libs.slf4j.jdk14)
+  constraints {
+    implementation("com.fasterxml.jackson.core:jackson-core:2.18.11")
+    implementation("com.fasterxml.jackson.core:jackson-databind:2.18.11")
+  }
 }
 
 sourceSets { main { java.srcDir("build/generated/sources/version/") } }

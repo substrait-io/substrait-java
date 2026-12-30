@@ -95,6 +95,8 @@ dependencies {
     implementation(libs.httpcore)
     implementation(libs.httpcore.h2)
     implementation(libs.json.smart)
+    implementation("com.fasterxml.jackson.core:jackson-databind:2.18.11")
+    implementation("com.fasterxml.jackson.core:jackson-core:2.18.11")
   }
   implementation(libs.calcite.server) {
     exclude(group = "commons-lang", module = "commons-lang")
