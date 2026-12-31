@@ -149,7 +149,7 @@ public class FunctionMappings {
               s(SqlStdOperatorTable.UPPER, "upper"),
               s(SqlStdOperatorTable.INITCAP, "initcap"),
               s(REVERSE, "reverse"),
-              s(SqlStdOperatorTable.BETWEEN),
+              s(SqlStdOperatorTable.BETWEEN, "between"),
               s(SqlStdOperatorTable.IS_NOT_DISTINCT_FROM, "is_not_distinct_from"),
               s(SqlStdOperatorTable.COALESCE, "coalesce"),
               s(SqlStdOperatorTable.TRIM, "trim"),
