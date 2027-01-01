@@ -140,6 +140,12 @@ dependencies {
   testImplementation(platform(libs.junit.bom))
   testRuntimeOnly(libs.junit.platform.engine)
   testRuntimeOnly(libs.junit.platform.launcher)
+  implementation(platform("io.netty:netty-bom:4.1.137.Final"))
+  constraints {
+    implementation("io.airlift:aircompressor:2.0.3")
+    implementation("org.apache.zookeeper:zookeeper:3.9.6")
+    implementation("org.xerial.snappy:snappy-java:1.1.10.9")
+  }
 }
 
 // Spotless is disabled for subprojects since source files are in parent directory
